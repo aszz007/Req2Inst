@@ -7,7 +7,7 @@ from .data_loader import (
     # 数据加载器
     TextDatasetLoader,
     ImageDatasetLoader,
-    UMLDatasetLoader,
+    FlowChartDatasetLoader,
     GeneralDatasetLoader,
 
     # 数据集类
@@ -29,7 +29,7 @@ __all__ = [
     # 数据加载器
     'TextDatasetLoader',
     'ImageDatasetLoader',
-    'UMLDatasetLoader',
+    'FlowChartDatasetLoader',
     'GeneralDatasetLoader',
 
     # 数据集

@@ -39,7 +39,7 @@ import numpy as np
 
 from config.settings import get_path_config
 from src.training.data_loader import (
-    TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+    TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
     GeneralDatasetLoader, split_dataset_for_expert,
 )
 from src.baselines.inference_utils import (
@@ -55,18 +55,18 @@ CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp9_routing_strategy'
 PLOT_DIR = EXP_DIR / 'plots'
 
-ALL_TYPES = ['text', 'image', 'uml', 'general']
-SPECIALIZED_TYPES = ['text', 'image', 'uml']
+ALL_TYPES = ['text', 'image', 'flowchart', 'general']
+SPECIALIZED_TYPES = ['text', 'image', 'flowchart']
 
 
 # ========== 工具函数 ==========
 
 def _get_expert(expert_type, lora_path=None):
     """获取专家实例"""
-    from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+    from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
     cls = {
         'text': TextExpert, 'image': ImageExpert,
-        'uml': UMLExpert, 'general': GeneralExpert
+        'flowchart': FlowChartExpert, 'general': GeneralExpert
     }[expert_type]
     return cls(lora_path=lora_path, use_4bit=True)
 
@@ -77,8 +77,8 @@ def _load_test_data(expert_type):
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
-    elif expert_type == 'uml':
-        data = UMLDatasetLoader().load_csv_file()
+    elif expert_type == 'flowchart':
+        data = FlowChartDatasetLoader().load_csv_file()
     else:
         data = GeneralDatasetLoader().load_all_data()
     _, _, test_data = split_dataset_for_expert(data, expert_type)
@@ -588,7 +588,7 @@ def run_phase2(args, phase1_results=None):
 
     # 获取adapter路径
     adapter_paths = {}
-    for expert_name in ['text', 'image', 'uml', 'general']:
+    for expert_name in ['text', 'image', 'flowchart', 'general']:
         adapter_path = path_cfg.get_expert_weight_path(expert_name)
         adapter_paths[f'{expert_name}_expert'] = str(adapter_path)
         logger.info(f"  {expert_name}_expert: {adapter_path}")
@@ -1047,7 +1047,7 @@ def _plot_summary_table(strategies, phase2_results=None):
 
     strategy_order = ['Worst Routing', 'Random Routing', 'General-Only',
                       'Hard Routing', 'Oracle Routing']
-    headers = ['Strategy', 'Text', 'Image', 'UML', 'General', 'Average']
+    headers = ['Strategy', 'Text', 'Image', 'FlowChart', 'General', 'Average']
 
     table_data = []
     for name in strategy_order:
@@ -1107,7 +1107,7 @@ def _generate_report(phase1_results, phase2_results=None):
         "\n## Phase 1: Oracle上下界分析",
         "\n### 策略对比结果",
         "",
-        "| 策略 | Text | Image | UML | General | 平均 |",
+        "| 策略 | Text | Image | FlowChart | General | 平均 |",
         "|------|------|-------|-----|---------|------|",
     ]
 
@@ -1119,7 +1119,7 @@ def _generate_report(phase1_results, phase2_results=None):
         std_str = f" +/- {s.get('std', 0):.4f}" if s.get('std', 0) > 0 else ""
         lines.append(
             f"| {name} | {per_d.get('text', 0):.4f} | {per_d.get('image', 0):.4f} | "
-            f"{per_d.get('uml', 0):.4f} | {per_d.get('general', 0):.4f} | "
+            f"{per_d.get('flowchart', 0):.4f} | {per_d.get('general', 0):.4f} | "
             f"{avg:.4f}{std_str} |"
         )
 

@@ -39,7 +39,7 @@ from peft import prepare_model_for_kbit_training
 from src.training.data_loader import (
     TextDatasetLoader,
     ImageDatasetLoader,
-    UMLDatasetLoader,
+    FlowChartDatasetLoader,
     GeneralDatasetLoader,
     InstructionDataset,
     InstructionDataCollator,
@@ -230,14 +230,14 @@ class BaseTrainer(ABC):
         初始化基础训练器
 
         Args:
-            expert_type: 专家类型（'text', 'image', 'uml', 'general'）
+            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             method_name: 微调方法名称（'lora_moe', 'p_tuning', 'prompt_tuning', 'full_finetuning'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则从配置获取）
             use_rtx4090_optimization: 是否启用RTX 4090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
         """
-        valid_types = ['text', 'image', 'uml', 'general']
+        valid_types = ['text', 'image', 'flowchart', 'general']
         if expert_type not in valid_types:
             raise ValueError(f"不支持的专家类型: {expert_type}，支持: {valid_types}")
 
@@ -439,7 +439,7 @@ class BaseTrainer(ABC):
         根据专家类型和训练方法确定最大序列长度
         4090 (24GB) 配合 batch_size=1, grad_accum=128, 4bit量化
         完全可以支持 2048 长度的训练。
-        以前限制为 768/1024 会导致 UML 专家 50% 以上的数据被截断，必须修正。
+        以前限制为 768/1024 会导致 FlowChart 专家 50% 以上的数据被截断，必须修正。
         【修改后】：统一所有方法使用 2048，确保公平性和数据完整性
 
         Returns:
@@ -470,7 +470,7 @@ class BaseTrainer(ABC):
             base_epochs = 8
         elif self.expert_type == 'text':
             base_epochs = 5
-        elif self.expert_type == 'uml':
+        elif self.expert_type == 'flowchart':
             base_epochs = 6
         elif self.expert_type == 'general':
             base_epochs = 4
@@ -509,8 +509,8 @@ class BaseTrainer(ABC):
             elif self.expert_type == 'image':
                 loader = ImageDatasetLoader()
                 all_data = loader.load_csv_file()
-            elif self.expert_type == 'uml':
-                loader = UMLDatasetLoader()
+            elif self.expert_type == 'flowchart':
+                loader = FlowChartDatasetLoader()
                 all_data = loader.load_csv_file()
             elif self.expert_type == 'general':
                 loader = GeneralDatasetLoader(use_domain_templates=self.use_domain_templates)
@@ -582,7 +582,7 @@ class BaseTrainer(ABC):
             return 3
         elif self.expert_type == 'image':
             return 4
-        elif self.expert_type == 'uml':
+        elif self.expert_type == 'flowchart':
             return 4
         else:
             return 3
@@ -686,7 +686,7 @@ class BaseTrainer(ABC):
                     logger.info("Full Fine-tuning: 已三重清空GPU缓存")
                 else:
                     torch.cuda.empty_cache()
-                    if self.expert_type in ['uml', 'general']:
+                    if self.expert_type in ['flowchart', 'general']:
                         logger.info(f"{self.expert_type}专家训练前已清空GPU缓存，最大化可用显存")
 
                 # 打印训练前显存状态
@@ -805,7 +805,7 @@ class BaseTrainer(ABC):
                     num_workers = 2
                     prefetch_factor = 1
                     logger.info(f"Full Fine-tuning使用最小dataloader配置: workers=2, prefetch=1")
-                elif self.expert_type in ['uml', 'general'] and getattr(self, 'reduced_workers', False):
+                elif self.expert_type in ['flowchart', 'general'] and getattr(self, 'reduced_workers', False):
                     num_workers = 2
                     prefetch_factor = 1
                     logger.info(f"{self.expert_type}专家使用最小dataloader配置: workers=2, prefetch=1")

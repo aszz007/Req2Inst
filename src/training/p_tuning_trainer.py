@@ -2,14 +2,14 @@
 P-Tuning v2训练器 - P-Tuning v2方法的训练实现（对比实验）
 
 功能：
-  - 支持四种专家类型（text, image, uml, general）
+  - 支持四种专家类型（text, image, flowchart, general）
   - 可选4bit量化训练
   - P-Tuning v2配置（Prefix Tuning - 通过MLP编码器学习前缀表示）
   - 继承BaseTrainer的全部训练优化策略：
       - RTX 4090自动检测与优化
       - 自适应早停机制（patience根据专家类型和数据量）
       - Cosine学习率调度 + Warmup
-      - 步级验证策略（UML每30步，其他每50步）
+      - 步级验证策略（FlowChart每30步，其他每50步）
       - 训练曲线可视化
       - 梯度检查点
       - 权重衰减
@@ -57,7 +57,7 @@ class PTuningTrainer(BaseTrainer):
         初始化P-Tuning v2训练器
 
         Args:
-            expert_type: 专家类型（'text', 'image', 'uml', 'general'）
+            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/p_tuning/{expert_type}_expert/）
             use_4bit: 是否使用4bit量化训练
@@ -148,7 +148,7 @@ class PTuningTrainer(BaseTrainer):
         - 效果：不保存gate/up/activated/down中间激活（约4GB @ 2048 tokens），
           backward时重新计算，以训练时间换显存
 
-        对text/image专家（序列短）同样有效但收益较小；对uml/general专家（序列长）
+        对text/image专家（序列短）同样有效但收益较小；对flowchart/general专家（序列长）
         是解决OOM的关键。
         """
         try:

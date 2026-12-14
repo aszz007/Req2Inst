@@ -4,7 +4,7 @@ LoRA-Single统一模型训练脚本
 功能：训练单一LoRA模型处理所有输入类型（不使用MoE）
 环境：instruction_generator（transformers==4.51.0）
 基础模型：Qwen3-8B
-数据集：text + image + uml混合数据集
+数据集：text + image + flowchart混合数据集
 输出：checkpoints/lora_single/unified_expert/
 
 对比实验说明：
@@ -143,7 +143,7 @@ def main():
     print("目标：验证MoE架构相比单一模型的优势")
     print("配置：")
     print("  - 使用exp4最优LoRA超参数（rank=64, alpha=128, dropout=0.05）")
-    print("  - 使用相同的训练数据集（text + image + uml）")
+    print("  - 使用相同的训练数据集（text + image + flowchart）")
     print("  - 唯一区别：无MoE路由机制")
     print("预期：LoRA-MoE通过专家专业化达到更好的性能")
     print("=" * 80)
@@ -153,7 +153,7 @@ def main():
     logger.info("创建LoRA-Single统一模型训练器...")
     try:
         # 使用general类型训练器（包含所有数据）
-        # expert_type='general'确保加载text+image+uml混合数据集
+        # expert_type='general'确保加载text+image+flowchart混合数据集
         path_cfg = get_path_config()
         trainer = LoRATrainer(
             expert_type='general',
@@ -184,7 +184,7 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据来源: text + image + uml（混合数据集）")
+    print(f"  - 数据来源: text + image + flowchart（混合数据集）")
     print()
 
     # 设置模型

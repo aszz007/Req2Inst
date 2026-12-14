@@ -14,7 +14,7 @@
   可选参数：
     --method {prompt_tuning,p_tuning,full_finetuning,all} [...]
              训练指定方法，可指定多个（默认：all）
-    --expert {text,image,uml,general,all}
+    --expert {text,image,flowchart,general,all}
              仅训练指定专家（默认：all）
 
 示例：
@@ -52,35 +52,35 @@ TRAINING_TASKS = {
     'lora_moe': {
         # 'text': 'scripts/training/lora_moe/train_text_expert.py',  # 已完成，跳过
         'image': 'scripts/training/lora_moe/train_image_expert.py',
-        'uml': 'scripts/training/lora_moe/train_uml_expert.py',
+        'flowchart': 'scripts/training/lora_moe/train_flowchart_expert.py',
         'general': 'scripts/training/lora_moe/train_general_expert.py',
     },
     'prompt_tuning': {
         'text': 'scripts/training/prompt_tuning/train_text_expert.py',
         'image': 'scripts/training/prompt_tuning/train_image_expert.py',
-        'uml': 'scripts/training/prompt_tuning/train_uml_expert.py',
+        'flowchart': 'scripts/training/prompt_tuning/train_flowchart_expert.py',
         'general': 'scripts/training/prompt_tuning/train_general_expert.py',
     },
     'p_tuning': {
         'text': 'scripts/training/p_tuning/train_text_expert.py',
         'image': 'scripts/training/p_tuning/train_image_expert.py',
-        'uml': 'scripts/training/p_tuning/train_uml_expert.py',
+        'flowchart': 'scripts/training/p_tuning/train_flowchart_expert.py',
         'general': 'scripts/training/p_tuning/train_general_expert.py',
     },
     'full_finetuning': {
         'text': 'scripts/training/full_finetuning/train_text_expert.py',
         'image': 'scripts/training/full_finetuning/train_image_expert.py',
-        'uml': 'scripts/training/full_finetuning/train_uml_expert.py',
+        'flowchart': 'scripts/training/full_finetuning/train_flowchart_expert.py',
         'general': 'scripts/training/full_finetuning/train_general_expert.py',
     }
 }
 
 
 ESTIMATED_TIME = {
-    'lora_moe': {'text': 0.8, 'image': 0.2, 'uml': 0.5, 'general': 1.5},
-    'prompt_tuning': {'text': 1.0, 'image': 0.3, 'uml': 0.75, 'general': 1.9},
-    'p_tuning': {'text': 1.3, 'image': 0.4, 'uml': 0.9, 'general': 2.3},
-    'full_finetuning': {'text': 1.8, 'image': 0.6, 'uml': 1.25, 'general': 3.0},
+    'lora_moe': {'text': 0.8, 'image': 0.2, 'flowchart': 0.5, 'general': 1.5},
+    'prompt_tuning': {'text': 1.0, 'image': 0.3, 'flowchart': 0.75, 'general': 1.9},
+    'p_tuning': {'text': 1.3, 'image': 0.4, 'flowchart': 0.9, 'general': 2.3},
+    'full_finetuning': {'text': 1.8, 'image': 0.6, 'flowchart': 1.25, 'general': 3.0},
 }
 
 
@@ -208,7 +208,7 @@ def main():
 
     parser.add_argument(
         '--expert',
-        choices=['text', 'image', 'uml', 'general', 'all'],
+        choices=['text', 'image', 'flowchart', 'general', 'all'],
         default='all',
         help='仅训练指定专家（默认：all）'
     )
@@ -230,7 +230,7 @@ def main():
     )
 
     experts_to_train = (
-        ['text', 'image', 'uml', 'general'] if args.expert == 'all'
+        ['text', 'image', 'flowchart', 'general'] if args.expert == 'all'
         else [args.expert]
     )
 

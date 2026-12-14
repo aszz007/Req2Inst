@@ -6,7 +6,7 @@ Learned Router: 基于MLP分类器的数据驱动专家路由模块
 用途：
   - 替代 expert_router.py 的规则路由（Hard Routing）
   - 从 Qwen3-8B 最后一层 hidden state 提取特征
-  - MLP 分类器预测最优专家（text/image/uml/general）
+  - MLP 分类器预测最优专家（text/image/flowchart/general）
   - 输出的概率分布可直接作为 Output Ensemble 的融合权重
 
 与现有模块的关系：
@@ -39,11 +39,11 @@ logger = logging.getLogger(__name__)
 EXPERT_TO_IDX: Dict[str, int] = {
     'text': 0,
     'image': 1,
-    'uml': 2,
+    'flowchart': 2,
     'general': 3,
 }
 IDX_TO_EXPERT: Dict[int, str] = {v: k for k, v in EXPERT_TO_IDX.items()}
-ALL_EXPERTS: List[str] = ['text', 'image', 'uml', 'general']
+ALL_EXPERTS: List[str] = ['text', 'image', 'flowchart', 'general']
 
 
 class FocalLoss:
@@ -323,7 +323,7 @@ class RouterMLP:
             features: np.ndarray, shape (N, input_dim)，L2归一化后的hidden state
 
         Returns:
-            probs: np.ndarray, shape (N, 4)，各专家概率（text/image/uml/general）
+            probs: np.ndarray, shape (N, 4)，各专家概率（text/image/flowchart/general）
         """
         import torch
         import torch.nn.functional as F
@@ -357,7 +357,7 @@ class RouterMLP:
         logger.info(
             f"校准偏置已设置: "
             f"text={offsets[0]:+.2f}, image={offsets[1]:+.2f}, "
-            f"uml={offsets[2]:+.2f}, general={offsets[3]:+.2f}"
+            f"flowchart={offsets[2]:+.2f}, general={offsets[3]:+.2f}"
         )
 
     def predict(self, features: np.ndarray) -> np.ndarray:
@@ -381,7 +381,7 @@ class RouterMLP:
             features: np.ndarray, shape (N, input_dim)
 
         Returns:
-            names: List[str]，如 ['text', 'general', 'uml', ...]
+            names: List[str]，如 ['text', 'general', 'flowchart', ...]
         """
         indices = self.predict(features)
         return [IDX_TO_EXPERT[int(i)] for i in indices]
@@ -634,7 +634,7 @@ class LearnedRouterInference:
             input_text: 原始输入文本
 
         Returns:
-            expert_name: 'text' / 'image' / 'uml' / 'general'
+            expert_name: 'text' / 'image' / 'flowchart' / 'general'
         """
         features = self.extractor.extract([input_text], batch_size=1)
         return self.router.predict_names(features)[0]

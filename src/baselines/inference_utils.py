@@ -145,7 +145,7 @@ def save_predictions_cache(
     Args:
         samples: List of dicts with keys: index, input, prediction, reference
         method: Method name, e.g. 'lora_moe', 'bm25', 'zero_shot'
-        expert_type: Expert type, e.g. 'text', 'image', 'uml', 'general'
+        expert_type: Expert type, e.g. 'text', 'image', 'flowchart', 'general'
         config: Arbitrary config dict to store alongside predictions
         cache_dir: Directory to write cache file into (created if needed)
         filename: Override filename. Defaults to '{expert_type}_predictions.json'

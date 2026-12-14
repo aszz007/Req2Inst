@@ -1,11 +1,11 @@
 """
-P-Tuning v2 UML Expert训练脚本
+P-Tuning v2 FlowChart Expert训练脚本
 
-功能：使用P-Tuning v2方法训练UML Expert
+功能：使用P-Tuning v2方法训练FlowChart Expert
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B
 方法：P-Tuning v2（前缀微调）
-输出：checkpoints/p_tuning/uml_expert/
+输出：checkpoints/p_tuning/flowchart_expert/
 
 对比实验说明：
   - P-Tuning v2 vs LoRA：验证不同参数高效微调方法的效果
@@ -14,11 +14,11 @@ P-Tuning v2 UML Expert训练脚本
 
 使用方法：
   # 方法1: 通过环境管理脚本运行（推荐）
-  python scripts/run_with_env.py --env text --script scripts/training/p_tuning/train_uml_expert.py
+  python scripts/run_with_env.py --env text --script scripts/training/p_tuning/train_flowchart_expert.py
 
   # 方法2: 直接在instruction_generator环境中运行
   conda activate instruction_generator
-  python scripts/training/p_tuning/train_uml_expert.py
+  python scripts/training/p_tuning/train_flowchart_expert.py
 
 作者：Comparative Training System
 日期：2025-02-15
@@ -36,7 +36,7 @@ from src.training.p_tuning_trainer import PTuningTrainer
 from config.settings import get_path_config, get_ptuning_config
 from src.utils.logger import get_logger
 
-logger = get_logger('training.p_tuning.uml_expert')
+logger = get_logger('training.p_tuning.flowchart_expert')
 
 
 def detect_rtx4090() -> bool:
@@ -54,14 +54,14 @@ def detect_rtx4090() -> bool:
 def print_header():
     """打印训练开始的标题"""
     print("=" * 80)
-    print(" " * 15 + "P-Tuning v2 UML Expert训练 (Prefix Tuning)")
+    print(" " * 15 + "P-Tuning v2 FlowChart Expert训练 (Prefix Tuning)")
     print("=" * 80)
     print()
 
 
 def main():
     """主训练流程"""
-    parser = argparse.ArgumentParser(description='使用P-Tuning v2训练UML Expert')
+    parser = argparse.ArgumentParser(description='使用P-Tuning v2训练FlowChart Expert')
     parser.add_argument('--use_4bit', action='store_true', default=True,
                         help='使用4bit量化训练（默认：True）')
     parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
@@ -92,10 +92,10 @@ def main():
     print()
 
     # 创建训练器
-    logger.info("创建P-Tuning v2 UML专家训练器...")
+    logger.info("创建P-Tuning v2 FlowChart专家训练器...")
     try:
         trainer = PTuningTrainer(
-            expert_type='uml',
+            expert_type='flowchart',
             use_4bit=args.use_4bit,
             use_rtx4090_optimization=use_rtx4090_opt
         )
@@ -139,7 +139,7 @@ def main():
         print()
 
         path_cfg = get_path_config()
-        output_path = path_cfg.PTUNING_CKPTS['uml']
+        output_path = path_cfg.PTUNING_CKPTS['flowchart']
         print(f"P-Tuning v2权重已保存至: {output_path}")
         print(f"检查点目录: {output_path / 'training_checkpoints'}")
         print()

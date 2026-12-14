@@ -18,42 +18,11 @@ Each generated instruction follows the same three-part structure:
 - **Emphasis & Caution:** highlights important constraints and considerations during task execution.
 - **Things to Avoid:** identifies common mistakes and undesirable behaviors that should be prevented.
 
-## Multimodal Preprocessing
+## Research materials
 
-The framework converts each input modality into a unified textual intermediate representation before instruction generation.
-
-- Text requirements are condensed using TextRank-based sentence extraction and analyzed with dependency parsing to identify core functional elements and their relationships.
-- Images are processed with BLIP-2 to extract visual entities, categories, and attributes and convert them into textual descriptions.
-- Flowcharts are processed with Qwen-VL to identify key steps and sequential relationships and convert them into ordered textual descriptions that preserve logical dependencies.
-
-This unified representation enables requirements from different modalities to be processed through a shared instruction-generation framework while retaining modality-specific semantic information.
-
-## Multi-Expert LoRA Generation
-
-Req2Inst uses Qwen3-8B as its backbone language model and applies parameter-efficient LoRA fine-tuning through four experts:
-
-- **Text expert**
-- **Image expert**
-- **Flowchart expert**
-- **General expert**, trained on mixed data
-
-Each expert is an independent LoRA adapter trained on the same backbone. The experts specialize in the different textual distributions produced by modality-specific preprocessing.
-
-A learned Router MLP assigns sample-level probabilities to the four experts. The manuscript describes two learned routing modes:
-
-- **Learned top-1 routing:** selects the expert with the highest router probability for the input sample.
-- **Learned top-2 output fusion:** selects the two highest-scoring experts and combines their token logits in the output space using normalized router-probability weights.
-
-The top-2 strategy fuses model outputs rather than combining LoRA parameters, allowing multiple experts to contribute to ambiguous or mixed-domain requirements.
-
-## Data Sources
-
-The manuscript describes a multimodal requirement dataset assembled from the following sources:
-
-- **Text:** 1,756 low-level requirements from publicly available software requirement datasets across computer science, medicine, and aerospace, including GANNT, WARC, CCHIT, InfusionPump, CM1, and MODIS.
-- **Design2Code:** 500 user-interface design screenshots representing software-related visual specifications.
-- **MS COCO:** 500 open-domain images representing general image-based crowdsourcing tasks.
-- **Roboflow:** 1,500 flowchart images representing procedural requirements, execution processes, and logical dependencies.
+- [Human evaluation questionnaire, results and case study](https://zenodo.org/records/24889963) on Zenodo (DOI `10.5281/zenodo.24889963`).
+- [Text data](datasets/text.zip), [exact split assignments](datasets/splits.csv) and [visual input formats](datasets/README.md).
+- [FlowChart dataset](datasets/flowcharts/) with 1,500 PNGs in 10 topics, [PlantUML sources](datasets/activity-diagrams.zip) and [file hashes](datasets/flowcharts/manifest.csv). See the [version and split notes](datasets/README.md#flowchart) before using historical labels.
 
 ## Repository layout
 
@@ -127,14 +96,14 @@ The `inputs/` directory is local and ignored by Git. Use the following structure
 inputs/
   text/   # .txt requirement files
   image/  # local .jpg or .png image requirements
-  uml/    # local .jpg or .png diagram requirements
+  flowchart/    # local .jpg or .png diagram requirements
 ```
 
 If `inputs/` does not exist, the main entrypoint creates these subdirectories and asks the user to add files. Do not commit confidential, copyrighted, or otherwise non-redistributable inputs.
 
 ## Data, models, and artifacts
 
-Datasets, base models, model weights, checkpoints, user inputs, generated outputs, logs, and inference caches are local resources and are not distributed with this repository. They remain subject to their respective licenses and usage terms.
+Beyond the materials listed above, visual datasets, base models, model weights, checkpoints, user inputs, generated outputs, logs, and inference caches are local resources and are not distributed with this repository. They remain subject to their respective licenses and usage terms.
 
 Generated files are written under `outputs/` and are ignored by Git. Cache-backed experiment modes require the corresponding predictions to be generated locally first. The repository does not claim that a source checkout alone provides a complete reproduction environment.
 

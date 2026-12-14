@@ -76,7 +76,7 @@ class PathConfig:
             'qwen3_8b': self.QWEN3_8B_PATH,
         }
 
-        # Qwen3-VL-8B模型路径（视觉模型，仅用于数据准备阶段的图像/UML识别）
+        # Qwen3-VL-8B模型路径（视觉模型，仅用于数据准备阶段的图像/FlowChart识别）
         self.QWEN_VL_3_PATH = (
                 self.BASE_MODELS_DIR / "qwen3-VL-8B" / "qwen" / "Qwen3-VL-8B-Instruct"
         )
@@ -94,34 +94,34 @@ class PathConfig:
         # 原始数据子目录
         self.RAW_IMAGE_DIR = self.RAW_DATA_DIR / "image"
         self.RAW_TEXT_DIR = self.RAW_DATA_DIR / "text"
-        self.RAW_UML_DIR = self.RAW_DATA_DIR / "uml"
+        self.RAW_FLOWCHART_DIR = self.RAW_DATA_DIR / "flowchart"
 
         # 原始数据默认测试目录（用于批量识别脚本）
         self.COCO_1K_DIR = self.RAW_IMAGE_DIR / "coco_1k"
-        self.ROBOFLOW_UML_DIR = self.RAW_UML_DIR / "roboflow_uml"
-        self.MDPI_UML_DIR = self.RAW_UML_DIR / "mdpi_uml"
-        self.PLANT_UML_DIR = self.RAW_UML_DIR / "plant_uml"
+        self.ROBOFLOW_FLOWCHART_DIR = self.RAW_FLOWCHART_DIR / "roboflow_flowchart"
+        self.MDPI_FLOWCHART_DIR = self.RAW_FLOWCHART_DIR / "mdpi_flowchart"
+        self.FLOWCHART_IMAGES_DIR = self.RAW_FLOWCHART_DIR / "diagrams"
 
         # 中间处理结果子目录
         self.INTERIM_IMAGE_DIR = self.INTERIM_DATA_DIR / "image"
         self.INTERIM_TEXT_DIR = self.INTERIM_DATA_DIR / "text"
-        self.INTERIM_UML_DIR = self.INTERIM_DATA_DIR / "uml"
+        self.INTERIM_FLOWCHART_DIR = self.INTERIM_DATA_DIR / "flowchart"
 
         # ==================== 数据集路径 ====================
         # 最终训练数据集位于 data/dataset/ 下（与 raw/ 和 interim/ 同级）
         self.DATASET_DIR = self.DATA_DIR / "dataset"
         self.TEXT_DATASET_DIR = self.DATASET_DIR / "text"
         self.IMAGE_DATASET_DIR = self.DATASET_DIR / "image"
-        self.UML_DATASET_DIR = self.DATASET_DIR / "uml"
+        self.FLOWCHART_DATASET_DIR = self.DATASET_DIR / "flowchart"
         self.GENERAL_DATASET_DIR = self.DATASET_DIR / "general"
 
         # 具体数据集文件
         self.IMAGE_DATASET_CSV = self.IMAGE_DATASET_DIR / "image_dataset.csv"
 
-        # UML数据集（单一版本 - 1500条数据）
-        self.UML_DATASET_CSV = self.UML_DATASET_DIR / "uml_dataset.csv"
+        # FlowChart数据集（单一版本 - 1500条数据）
+        self.FLOWCHART_DATASET_CSV = self.FLOWCHART_DATASET_DIR / "flowchart_dataset.csv"
 
-        # General数据集（不需要单独文件，动态加载text+image+uml）
+        # General数据集（不需要单独文件，动态加载text+image+flowchart）
         # self.GENERAL_DATASET_CSV - 已移除，General专家直接从三个数据源加载
 
         # 文本数据集（多个文件）
@@ -138,7 +138,7 @@ class PathConfig:
         self.INPUTS_DIR = self.PROJECT_ROOT / "inputs"
         self.INPUT_TEXT_DIR = self.INPUTS_DIR / "text"
         self.INPUT_IMAGE_DIR = self.INPUTS_DIR / "image"
-        self.INPUT_UML_DIR = self.INPUTS_DIR / "uml"
+        self.INPUT_FLOWCHART_DIR = self.INPUTS_DIR / "flowchart"
 
         # ==================== LoRA权重路径 ====================
         self.LORA_WEIGHTS_DIR = self.PROJECT_ROOT / "lora_weights"
@@ -150,8 +150,8 @@ class PathConfig:
         # Image Expert只有1个版本（数据集只有1个版本）
         self.IMAGE_EXPERT_WEIGHTS = self.EXPERTS_DIR / "image_expert"
 
-        # UML Expert（单一版本，使用qwen3_v3数据集）
-        self.UML_EXPERT_WEIGHTS = self.EXPERTS_DIR / "uml_expert"
+        # FlowChart Expert（单一版本，使用qwen3_v3数据集）
+        self.FLOWCHART_EXPERT_WEIGHTS = self.EXPERTS_DIR / "flowchart_expert"
 
         # General Expert（单一版本）
         self.GENERAL_EXPERT_WEIGHTS = self.EXPERTS_DIR / "general_expert"
@@ -164,7 +164,7 @@ class PathConfig:
         self.LORA_MOE_CKPTS = {
             'text': self.CHECKPOINTS_DIR / "lora_moe" / "text_expert",
             'image': self.CHECKPOINTS_DIR / "lora_moe" / "image_expert",
-            'uml': self.CHECKPOINTS_DIR / "lora_moe" / "uml_expert",
+            'flowchart': self.CHECKPOINTS_DIR / "lora_moe" / "flowchart_expert",
             'general': self.CHECKPOINTS_DIR / "lora_moe" / "general_expert",
         }
 
@@ -175,7 +175,7 @@ class PathConfig:
         self.PTUNING_CKPTS = {
             'text': self.CHECKPOINTS_DIR / "p_tuning" / "text_expert",
             'image': self.CHECKPOINTS_DIR / "p_tuning" / "image_expert",
-            'uml': self.CHECKPOINTS_DIR / "p_tuning" / "uml_expert",
+            'flowchart': self.CHECKPOINTS_DIR / "p_tuning" / "flowchart_expert",
             'general': self.CHECKPOINTS_DIR / "p_tuning" / "general_expert",
         }
 
@@ -183,7 +183,7 @@ class PathConfig:
         self.PROMPT_TUNING_CKPTS = {
             'text': self.CHECKPOINTS_DIR / "prompt_tuning" / "text_expert",
             'image': self.CHECKPOINTS_DIR / "prompt_tuning" / "image_expert",
-            'uml': self.CHECKPOINTS_DIR / "prompt_tuning" / "uml_expert",
+            'flowchart': self.CHECKPOINTS_DIR / "prompt_tuning" / "flowchart_expert",
             'general': self.CHECKPOINTS_DIR / "prompt_tuning" / "general_expert",
         }
 
@@ -191,7 +191,7 @@ class PathConfig:
         self.FULL_FINETUNING_CKPTS = {
             'text': self.CHECKPOINTS_DIR / "full_finetuning" / "text_expert",
             'image': self.CHECKPOINTS_DIR / "full_finetuning" / "image_expert",
-            'uml': self.CHECKPOINTS_DIR / "full_finetuning" / "uml_expert",
+            'flowchart': self.CHECKPOINTS_DIR / "full_finetuning" / "flowchart_expert",
             'general': self.CHECKPOINTS_DIR / "full_finetuning" / "general_expert",
         }
 
@@ -206,9 +206,9 @@ class PathConfig:
             'image': self.LORA_MOE_CKPTS['image'],
             'image_expert': self.LORA_MOE_CKPTS['image'],
 
-            # UML Expert
-            'uml': self.LORA_MOE_CKPTS['uml'],
-            'uml_expert': self.LORA_MOE_CKPTS['uml'],
+            # FlowChart Expert
+            'flowchart': self.LORA_MOE_CKPTS['flowchart'],
+            'flowchart_expert': self.LORA_MOE_CKPTS['flowchart'],
 
             # General Expert
             'general': self.LORA_MOE_CKPTS['general'],
@@ -218,14 +218,14 @@ class PathConfig:
         # 兼容旧版路径
         self.TEXT_EXPERT_CKPT = self.LORA_MOE_CKPTS['text']
         self.IMAGE_EXPERT_CKPT = self.LORA_MOE_CKPTS['image']
-        self.UML_EXPERT_CKPT = self.LORA_MOE_CKPTS['uml']
+        self.FLOWCHART_EXPERT_CKPT = self.LORA_MOE_CKPTS['flowchart']
 
         # ==================== 输出路径 ====================
         self.OUTPUTS_DIR = self.PROJECT_ROOT / "outputs"
         self.GENERATED_INSTRUCTIONS_DIR = self.OUTPUTS_DIR / "generated_instructions"
         self.RECOGNITION_RESULTS_DIR = self.OUTPUTS_DIR / "recognition_results"  # 识别结果输出目录
         self.IMAGE_RECOGNITION_DIR = self.RECOGNITION_RESULTS_DIR / "image"
-        self.UML_RECOGNITION_DIR = self.RECOGNITION_RESULTS_DIR / "uml"
+        self.FLOWCHART_RECOGNITION_DIR = self.RECOGNITION_RESULTS_DIR / "flowchart"
         self.EVALUATIONS_DIR = self.OUTPUTS_DIR / "evaluations"
         self.METRICS_DIR = self.EVALUATIONS_DIR / "metrics"
         self.COMPARISONS_DIR = self.EVALUATIONS_DIR / "comparisons"
@@ -286,7 +286,7 @@ class PathConfig:
         获取专家权重路径
 
         Args:
-            expert_name: 专家名称（'text', 'image', 'uml', 'general'）
+            expert_name: 专家名称（'text', 'image', 'flowchart', 'general'）
             method: 微调方法（'lora_moe', 'lora_single', 'p_tuning',
                     'prompt_tuning', 'full_finetuning'），默认使用 lora_moe
 
@@ -329,20 +329,20 @@ class PathConfig:
             # 数据集目录
             self.TEXT_DATASET_DIR,
             self.IMAGE_DATASET_DIR,
-            self.UML_DATASET_DIR,
+            self.FLOWCHART_DATASET_DIR,
             self.GENERAL_DATASET_DIR,
             # 中间数据
             self.INTERIM_IMAGE_DIR,
             self.INTERIM_TEXT_DIR,
-            self.INTERIM_UML_DIR,
+            self.INTERIM_FLOWCHART_DIR,
             # 推理输入
             self.INPUT_TEXT_DIR,
             self.INPUT_IMAGE_DIR,
-            self.INPUT_UML_DIR,
+            self.INPUT_FLOWCHART_DIR,
             # 输出
             self.GENERATED_INSTRUCTIONS_DIR,
             self.IMAGE_RECOGNITION_DIR,
-            self.UML_RECOGNITION_DIR,
+            self.FLOWCHART_RECOGNITION_DIR,
             self.METRICS_DIR,
             self.COMPARISONS_DIR,
             self.REPORTS_DIR,
@@ -438,7 +438,7 @@ class TrainingConfig:
     fp16: bool = True  # 混合精度训练
     max_grad_norm: float = 1.0
     seed: int = 42
-    max_seq_length: int = 2048  # 支持长文本样本（UML和Text数据集包含1000+ tokens的样本）
+    max_seq_length: int = 2048  # 支持长文本样本（FlowChart和Text数据集包含1000+ tokens的样本）
 
     # ==================== 数据集划分比例 ====================
     # 文本数据集（2400条）
@@ -451,10 +451,10 @@ class TrainingConfig:
     image_val_ratio: float = 0.1
     image_test_ratio: float = 0.1
 
-    # UML数据集（1500条）- 使用标准80:10:10划分
-    uml_train_ratio: float = 0.8
-    uml_val_ratio: float = 0.1
-    uml_test_ratio: float = 0.1
+    # FlowChart数据集（1500条）- 使用标准80:10:10划分
+    flowchart_train_ratio: float = 0.8
+    flowchart_val_ratio: float = 0.1
+    flowchart_test_ratio: float = 0.1
 
 @dataclass
 class TrainingConfig4090:
@@ -467,7 +467,7 @@ class TrainingConfig4090:
     learning_rate = 2e-4
     weight_decay = 0.01
     warmup_ratio = 0.1
-    max_seq_length = 2048  # 支持长文本（UML和Text数据集包含长样本）
+    max_seq_length = 2048  # 支持长文本（FlowChart和Text数据集包含长样本）
 
     # ===== 4090专属优化 =====
     use_flash_attention = True  # 启用Flash Attention 2（提速30%）
@@ -568,7 +568,7 @@ class FullFineTuningConfig:
     - LoRA Rank: 16（高质量配置，损失仅5-10%）
     - LoRA Alpha: 32（标准2倍rank配置）
     - Target Modules: 仅attention层（节省40%显存）
-    - Max Seq Length: 2048（覆盖Text长样本+UML中样本）
+    - Max Seq Length: 2048（覆盖Text长样本+FlowChart中样本）
     - Batch Size: 1（最保守配置）
     - Gradient Accumulation: 16（有效batch=16，稳定训练）
     - Gradient Checkpointing: 启用（节省约30%显存）
@@ -578,13 +578,13 @@ class FullFineTuningConfig:
     样本覆盖率分析（基于实际数据集统计）：
     - Text: 约90%完整（短样本~500 tokens全覆盖，长样本~3000 tokens部分截断）
     - Image: 100%完整（最长约500 tokens）
-    - UML: 约70%完整（短样本~600 tokens全覆盖，超长样本~7000 tokens严重截断）
+    - FlowChart: 约70%完整（短样本~600 tokens全覆盖，超长样本~7000 tokens严重截断）
     - General: 约85%完整（混合数据集）
 
     预期显存占用：15-18GB（安全边界，留5-6GB余量）
     训练质量：相对理想配置损失5-10%（非常好）
 
-    注意：UML超长样本（7000 tokens）无法在24GB显存上完整训练，
+    注意：FlowChart超长样本（7000 tokens）无法在24GB显存上完整训练，
          这是硬件物理限制，需要接受截断。如果发生OOM，
          可降级使用get_memory_efficient_config()。
     """
@@ -612,7 +612,7 @@ class FullFineTuningConfig:
     gradient_accumulation_steps: int = 16  # 有效batch=16
 
     # 序列长度（保守高质量配置）
-    max_seq_length: int = 2048  # 覆盖90% Text + 70% UML
+    max_seq_length: int = 2048  # 覆盖90% Text + 70% FlowChart
 
     def __post_init__(self):
         """初始化target_modules"""
@@ -811,20 +811,20 @@ class DeviceConfig:
         # 低端GPU (<7.5GB)
         return 'low'
 
-    def get_generation_config(self, task_type: str = 'uml') -> dict:
+    def get_generation_config(self, task_type: str = 'flowchart') -> dict:
         """
         根据GPU性能获取生成配置参数
 
         Args:
-            task_type: 任务类型 ('uml' 或 'image')
+            task_type: 任务类型 ('flowchart' 或 'image')
 
         Returns:
             dict: 生成配置参数
         """
         tier = self.get_gpu_tier()
 
-        # UML识别生成参数配置
-        uml_configs = {
+        # FlowChart识别生成参数配置
+        flowchart_configs = {
             'high': {
                 'max_new_tokens': 4096,
                 'batch_size': 4,
@@ -873,12 +873,12 @@ class DeviceConfig:
             }
         }
 
-        if task_type == 'uml':
-            return uml_configs.get(tier, uml_configs['mid'])
+        if task_type == 'flowchart':
+            return flowchart_configs.get(tier, flowchart_configs['mid'])
         elif task_type == 'image':
             return image_configs.get(tier, image_configs['mid'])
         else:
-            return uml_configs.get(tier, uml_configs['mid'])
+            return flowchart_configs.get(tier, flowchart_configs['mid'])
 
 # ==================== 全局配置实例 ====================
 _path_config = None
@@ -1092,8 +1092,8 @@ def validate_config() -> tuple:
     text_dataset_count = sum(1 for f in path_cfg.TEXT_DATASET_FILES.values() if f.exists())
     print(f"✓ 找到 {text_dataset_count}/{len(path_cfg.TEXT_DATASET_FILES)} 个文本数据集文件")
 
-    if not path_cfg.UML_DATASET_CSV.exists():
-        messages.append(f"⚠ UML数据集未找到（可能尚未创建）: {path_cfg.UML_DATASET_CSV}")
+    if not path_cfg.FLOWCHART_DATASET_CSV.exists():
+        messages.append(f"⚠ FlowChart数据集未找到（可能尚未创建）: {path_cfg.FLOWCHART_DATASET_CSV}")
 
     # 3. 验证CUDA环境
     print("\n[3/5] 检查CUDA环境...")

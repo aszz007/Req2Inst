@@ -20,7 +20,7 @@ try:
     from config.settings import get_path_config
     from models.prompt_templates.text_template import TextInstructionTemplate
     from models.prompt_templates.image_template import ImageInstructionTemplate
-    from models.prompt_templates.uml_template import UMLInstructionTemplate
+    from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 
     path_cfg = get_path_config()
 
@@ -86,7 +86,7 @@ def calculate_lengths_from_df(df, tokenizer, expert_type, source_name=""):
     if expert_type == 'text':
         input_col = next((c for c in df.columns if c.lower() in ['low_requirements', 'input', 'lowrequirements']), None)
         output_col = next((c for c in df.columns if c.lower() in ['instruction', 'output', 'instructions']), None)
-    elif expert_type == 'image' or expert_type == 'uml':
+    elif expert_type == 'image' or expert_type == 'flowchart':
         input_col = next((c for c in df.columns if c.lower() in ['description', 'input']), None)
         output_col = next((c for c in df.columns if c.lower() in ['instruction', 'output']), None)
 
@@ -114,8 +114,8 @@ def calculate_lengths_from_df(df, tokenizer, expert_type, source_name=""):
                 prompt = TextInstructionTemplate.build_prompt(input_raw)
             elif expert_type == 'image':
                 prompt = ImageInstructionTemplate.build_prompt(input_raw)
-            elif expert_type == 'uml':
-                prompt = UMLInstructionTemplate.build_prompt(input_raw)
+            elif expert_type == 'flowchart':
+                prompt = FlowChartInstructionTemplate.build_prompt(input_raw)
 
             full_text = prompt + output_raw
             tokens = tokenizer(full_text)['input_ids']
@@ -195,16 +195,16 @@ def main():
     else:
         print(f"[Image] 文件不存在: {image_path}")
 
-    # 3. UML Expert
-    uml_path = Path(path_cfg.UML_DATASET_CSV)
-    if uml_path.exists():
-        df, enc = read_csv_safely(uml_path)
+    # 3. FlowChart Expert
+    flowchart_path = Path(path_cfg.FLOWCHART_DATASET_CSV)
+    if flowchart_path.exists():
+        df, enc = read_csv_safely(flowchart_path)
         if df is not None:
-            print(f"[UML] 读取成功 | 编码: {enc}")
-            lengths = calculate_lengths_from_df(df, tokenizer, 'uml')
-            print_stats("UML Expert", lengths)
+            print(f"[FlowChart] 读取成功 | 编码: {enc}")
+            lengths = calculate_lengths_from_df(df, tokenizer, 'flowchart')
+            print_stats("FlowChart Expert", lengths)
     else:
-        print(f"[UML] 文件不存在: {uml_path}")
+        print(f"[FlowChart] 文件不存在: {flowchart_path}")
 
 
 if __name__ == "__main__":

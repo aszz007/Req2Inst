@@ -1,7 +1,7 @@
 """
 Qwen视觉模型封装（Qwen3-VL-8B + GPU性能优化）
 功能：
-  - 图像识别和UML图识别（数据准备阶段）
+  - 图像识别和FlowChart识别（数据准备阶段）
   - 支持LoRA动态加载（推理阶段）
   - 通用generate接口
   - 动态精度选择（高端GPU使用FP16，其他GPU使用4bit量化）
@@ -30,7 +30,7 @@ from threading import Thread
 
 from config.settings import get_path_config, get_device_config, get_vision_model_config
 from models.prompt_templates.image_template import ImageInstructionTemplate
-from models.prompt_templates.uml_template import UMLInstructionTemplate
+from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -71,7 +71,7 @@ class VisionModel:
 
         # 获取GPU性能分级和生成配置
         self.gpu_tier = device_cfg.get_gpu_tier()
-        self.uml_gen_config = device_cfg.get_generation_config('uml')
+        self.flowchart_gen_config = device_cfg.get_generation_config('flowchart')
         self.image_gen_config = device_cfg.get_generation_config('image')
 
         # 获取streaming配置
@@ -84,7 +84,7 @@ class VisionModel:
         logger.info(f"GPU信息: {device_cfg.get_gpu_info()}")
         logger.info(f"量化策略: {'4bit量化' if self.use_quantization else 'FP16（无量化）'}")
         logger.info(f"GPU配置: {self.gpu_tier.upper()}端GPU模式")
-        logger.info(f"UML生成tokens: {self.uml_gen_config['max_new_tokens']}, 图像生成tokens: {self.image_gen_config['max_new_tokens']}")
+        logger.info(f"FlowChart生成tokens: {self.flowchart_gen_config['max_new_tokens']}, 图像生成tokens: {self.image_gen_config['max_new_tokens']}")
         logger.info(f"流式输出: {'启用' if self.enable_streaming else '禁用'}")
 
         # 清理内存
@@ -181,7 +181,7 @@ class VisionModel:
 
     def _build_messages(self, prompt: str, image_path: Optional[str] = None) -> list:
         """
-        构建统一的消息结构（复用方法，避免generate/recognize_image/recognize_uml中重复构建）
+        构建统一的消息结构（复用方法，避免generate/recognize_image/recognize_flowchart中重复构建）
 
         Args:
             prompt: 文本提示词
@@ -299,7 +299,7 @@ class VisionModel:
 
     def _extract_json(self, response: str) -> Optional[str]:
         """
-        从响应文本中提取JSON字符串（复用方法，避免_parse_image_response/_parse_uml_response重复提取）
+        从响应文本中提取JSON字符串（复用方法，避免_parse_image_response/_parse_flowchart_response重复提取）
 
         Args:
             response: 模型响应文本
@@ -482,52 +482,56 @@ class VisionModel:
                 "error": str(e)
             }
 
-    def recognize_uml(self, uml_path: str, max_retries: int = 2, prompt: Optional[str] = None,
+    def recognize_flowchart(self, flowchart_path: str, max_retries: int = 2, prompt: Optional[str] = None,
                       streaming: Optional[bool] = None) -> Dict:
         """
-        识别UML图（专用于预处理）
+        识别FlowChart（专用于预处理）
 
         Args:
-            uml_path: UML图路径
+            flowchart_path: FlowChart路径
             max_retries: 最大重试次数
             prompt: 自定义提示词（默认使用统一模板）
             streaming: 是否使用流式输出（None则使用配置默认值）
 
         Returns:
-            dict: UML识别结果
+            dict: FlowChart识别结果
         """
         if prompt is None:
-            prompt = UMLInstructionTemplate.get_recognition_prompt()
+            prompt = FlowChartInstructionTemplate.get_recognition_prompt()
 
         # 确定是否使用streaming（参数 > 配置）
         use_streaming = streaming if streaming is not None else self.enable_streaming
 
-        logger.info(f"识别UML图: {Path(uml_path).name}")
-        logger.info(f"使用生成配置: max_tokens={self.uml_gen_config['max_new_tokens']}, temp={self.uml_gen_config['temperature']}")
+        logger.info(f"识别FlowChart: {Path(flowchart_path).name}")
+        logger.info(f"使用生成配置: max_tokens={self.flowchart_gen_config['max_new_tokens']}, temp={self.flowchart_gen_config['temperature']}")
         logger.info(f"流式输出: {'启用' if use_streaming else '禁用'}")
 
+        config = self.flowchart_gen_config
         for attempt in range(max_retries):
             try:
-                messages = self._build_messages(prompt, uml_path)
+                messages = self._build_messages(prompt, flowchart_path)
                 inputs = self._prepare_inputs(messages)
 
                 # 根据配置选择生成模式
                 if use_streaming:
-                    response = self._generate_streaming(inputs, task_type='uml')
+                    response = self._generate_streaming(inputs, task_type='flowchart', gen_config=config)
                 else:
-                    response = self._generate_standard(inputs, task_type='uml')
+                    response = self._generate_standard(inputs, task_type='flowchart', gen_config=config)
 
                 # 清理
                 self._cleanup_gpu(inputs)
 
                 # 解析
-                result = self._parse_uml_response(response, uml_path)
+                result = self._parse_flowchart_response(response, flowchart_path)
+                if not result["success"] and config["max_new_tokens"] < 2048:
+                    # Only the retry gets a larger budget. Do not mutate shared settings.
+                    config = dict(config, max_new_tokens=2048)
 
                 if result['success'] or attempt == max_retries - 1:
                     if result['success']:
-                        logger.info(f"UML识别成功")
+                        logger.info(f"FlowChart识别成功")
                     else:
-                        logger.warning(f"UML识别失败，但已达到最大重试次数")
+                        logger.warning(f"FlowChart识别失败，但已达到最大重试次数")
                     return result
                 else:
                     logger.warning(f"第{attempt + 1}次尝试失败，重试中...")
@@ -535,7 +539,7 @@ class VisionModel:
 
             except Exception as e:
                 if attempt == max_retries - 1:
-                    logger.error(f"UML识别失败: {e}")
+                    logger.error(f"FlowChart识别失败: {e}")
                     return {
                         'description': f"Recognition failed: {str(e)}",
                         'success': False,
@@ -545,18 +549,19 @@ class VisionModel:
                     logger.warning(f"第{attempt + 1}次尝试出错: {e}，重试中...")
                     continue
 
-    def _generate_standard(self, inputs, task_type: str = 'uml') -> str:
+    def _generate_standard(self, inputs, task_type: str = 'flowchart', gen_config=None) -> str:
         """
         标准生成模式（非流式）
 
         Args:
             inputs: 模型输入
-            task_type: 任务类型 ('uml' 或 'image')
+            task_type: 任务类型 ('flowchart' 或 'image')
 
         Returns:
             str: 生成的文本
         """
-        gen_config = self.uml_gen_config if task_type == 'uml' else self.image_gen_config
+        if gen_config is None:
+            gen_config = self.flowchart_gen_config if task_type == 'flowchart' else self.image_gen_config
 
         logger.info(f"[标准生成] pad_token_id: {self.processor.tokenizer.pad_token_id}")
         logger.info(f"[标准生成] 模型eval模式: {not self.model.training}")
@@ -590,13 +595,13 @@ class VisionModel:
 
         return response
 
-    def _generate_streaming(self, inputs, task_type: str = 'uml') -> str:
+    def _generate_streaming(self, inputs, task_type: str = 'flowchart', gen_config=None) -> str:
         """
         流式生成模式（采用transformers官方推荐方式，增强诊断日志）
 
         Args:
             inputs: 模型输入
-            task_type: 任务类型 ('uml' 或 'image')
+            task_type: 任务类型 ('flowchart' 或 'image')
 
         Returns:
             str: 生成的文本
@@ -606,7 +611,8 @@ class VisionModel:
         import time
         import queue
 
-        gen_config = self.uml_gen_config if task_type == 'uml' else self.image_gen_config
+        if gen_config is None:
+            gen_config = self.flowchart_gen_config if task_type == 'flowchart' else self.image_gen_config
 
         # 用于捕获线程内异常
         thread_error = {'error': None}
@@ -697,7 +703,7 @@ class VisionModel:
         except queue.Empty:
             logger.error("[流式生成] Streamer超时")
             logger.info("[流式生成] 降级到标准生成模式")
-            return self._generate_standard(inputs, task_type)
+            return self._generate_standard(inputs, task_type, gen_config)
 
         except Exception as e:
             import traceback
@@ -707,7 +713,7 @@ class VisionModel:
 
             # 降级到标准模式
             try:
-                return self._generate_standard(inputs, task_type)
+                return self._generate_standard(inputs, task_type, gen_config)
             except Exception as fallback_error:
                 logger.error(f"[标准生成] 降级失败: {str(fallback_error)}")
                 raise RuntimeError(f"流式生成和标准生成均失败: 流式={str(e)}, 标准={str(fallback_error)}")
@@ -769,55 +775,241 @@ class VisionModel:
                 }
             }
 
-    def _parse_uml_response(self, response: str, uml_path: str) -> Dict:
-        """解析UML识别响应"""
-        try:
-            json_str = self._extract_json(response) or response
+    @staticmethod
+    def _fix_truncated_json(json_str: str) -> str:
+        """Close an unfinished suffix without guessing missing graph elements."""
+        text = json_str.strip()
+        stack = []
+        quoted = escaped = False
+        for ch in text:
+            if quoted:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    quoted = False
+            elif ch == '"':
+                quoted = True
+            elif ch in "[{":
+                stack.append("]" if ch == "[" else "}")
+            elif ch in "]}":
+                if not stack or stack.pop() != ch:
+                    raise ValueError("Mismatched JSON delimiter")
+        if quoted:
+            # Only a trailing summary may be shortened. Never complete a node or edge value.
+            match = re.search(r',\s*"overall_description"\s*:\s*"(?:[^"\\]|\\.)*\\?$', text)
+            if not match or stack != ["}"]:
+                raise ValueError("Truncated graph value")
+            text = text[:match.start()]
+        return text.removesuffix(",") + "".join(reversed(stack))
 
-            # 修复截断的JSON
-            json_str = self._fix_truncated_json(json_str)
+    @staticmethod
+    def _derive_flowchart_semantics(parsed: Dict) -> Dict:
+        """Recover FlowChart by following the graph, independent of node and edge array order."""
+        aux = "System (Auxiliary)"
+        nodes = {n["id"]: n for n in parsed["nodes"]}
+        incoming = {key: [] for key in nodes}
+        outgoing = {key: [] for key in nodes}
+        for edge in parsed["edges"]:
+            incoming[edge["to"]].append(edge)
+            outgoing[edge["from"]].append(edge)
 
-            result = json.loads(json_str)
+        # On a merge the closest action common to all incoming paths owns the
+        # continuation. This also handles several nested "no" edges ending at
+        # one node. Dominators are independent of the order of the input lists.
+        dom = {key: {key} if n["type"] == "start" else set(nodes)
+               for key, n in nodes.items()}
+        changed = True
+        while changed:
+            changed = False
+            for key, links in incoming.items():
+                if not links or nodes[key]["type"] == "start":
+                    continue
+                common = set.intersection(*(dom[e["from"]] for e in links)) | {key}
+                if common != dom[key]:
+                    dom[key] = common
+                    changed = True
 
-            # 确保必需字段
-            result.setdefault('actors', [])
-            result.setdefault('use_cases', [])
-            result.setdefault('system_boundary', {"name": "Not Recognized", "is_present": False})
-            result.setdefault('relationships', [])
-            result.setdefault('overall_description', "")
+        def parent(key):
+            candidates = (k for k in dom[key] - {key}
+                          if nodes[k]["type"] == "action" and not nodes[k].get("is_ref"))
+            nearest = max(candidates, key=lambda k: len(dom[k]), default=None)
+            return nodes[nearest]["label"] if nearest is not None else None
 
-            result['success'] = True
-            return {"description": json.dumps(result, ensure_ascii=False), "success": True}
+        cases, relations = {}, {}
 
-        except json.JSONDecodeError as e:
-            logger.error(f"UML JSON解析失败: {e}")
-            return {
-                'description': response[:500] if response else "",
-                'success': False,
-                'error': str(e)
+        def add(kind, source, target):
+            if not source or not target:
+                return
+            verb = {"association": "participates in", "include": "requires",
+                    "extend": "optionally extends"}[kind]
+            relations[kind, source, target] = {
+                "type": kind, "from": source, "to": target,
+                "description": f"{source} {verb} {target}."
             }
 
-    def _fix_truncated_json(self, json_str: str) -> str:
-        """修复截断的JSON"""
-        open_braces = json_str.count('{')
-        close_braces = json_str.count('}')
-        open_brackets = json_str.count('[')
-        close_brackets = json_str.count(']')
+        for key, node in nodes.items():
+            actor = node["actor"]
+            if node["type"] == "decision" and actor != aux:
+                yes = next(e["to"] for e in outgoing[key] if e.get("condition") == "yes")
+                opt = nodes[yes]
+                if opt["type"] == "action" and opt.get("kind") == "optional" and opt["actor"] != aux:
+                    add("extend", opt["label"], parent(key))
+            if node["type"] != "action":
+                continue
+            label = node["label"]
+            kind = node.get("kind", "auxiliary" if actor == aux else "primary")
+            if kind == "required":
+                add("include", parent(key), label)
+            if node.get("is_ref"):
+                continue
+            co = node.get("co_actors", [])
+            cases.setdefault(label, {
+                "name": label, "description": f"{actor} performs the {kind} action {label}.",
+                "actor": actor, "co_actors": co, "kind": kind,
+            })
+            if actor != aux and kind != "auxiliary":
+                for participant in [actor, *co]:
+                    if participant != aux:
+                        add("association", participant, label)
+        return {"use_cases": list(cases.values()), "relationships": list(relations.values())}
 
-        if open_braces > close_braces or open_brackets > close_brackets:
-            last_complete = max(
-                json_str.rfind('},'),
-                json_str.rfind('],'),
-                json_str.rfind('}')
-            )
+    @staticmethod
+    def _normalize_flowchart(data: Dict) -> Dict:
+        aux = "System (Auxiliary)"
 
-            if last_complete > 0:
-                json_str = json_str[:last_complete + 1]
+        def text(value):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Expected a non-empty string")
+            return value.strip()
 
-            json_str += ']' * (open_brackets - json_str.count(']'))
-            json_str += '}' * (open_braces - json_str.count('}'))
+        boundary = data.get("system_boundary") or data.get("title") or {}
+        if isinstance(boundary, str):
+            boundary = {"name": boundary}
+        title = re.sub(r"\s*\([^()]+_(?:simple|medium|complex)_\d+(?:\.png)?\)$",
+                       "", boundary.get("name", "").strip())
+        present = boundary.get("is_present", bool(title))
+        if not isinstance(present, bool):
+            raise ValueError("Invalid boundary visibility")
+        actors = []
+        if not isinstance(data.get("actors", []), list):
+            raise ValueError("Expected a list of actors")
+        for actor in data.get("actors", []):
+            if isinstance(actor, str):
+                actor = {"name": actor}
+            name = text(actor["name"])
+            if name == aux:
+                continue
+            status = actor.get("role_status", "active")
+            if status not in ("active", "co_actor_only", "unlinked"):
+                raise ValueError("Invalid role_status")
+            actors.append({"name": name, "role_status": status})
 
-        return json_str
+        nodes, edges = data["nodes"], data["edges"]
+        if not all(isinstance(v, list) and v for v in (nodes, edges)):
+            raise ValueError("Missing flowchart nodes or edges")
+        by_id = {}
+        for node in nodes:
+            if not isinstance(node, dict):
+                raise ValueError("Invalid node")
+            n = dict(node)
+            key, actor, label = text(n["id"]), text(n["actor"]), text(n["label"])
+            if key in by_id:
+                raise ValueError(f"Duplicate node ID {key}")
+            action = n["type"] == "action"
+            if action:
+                # Some decoders retain the printed suffixes despite the prompt.
+                tag = re.search(r"\s*(?:<<|«)(required|optional)(?:>>|»)\s*$", label)
+                if tag:
+                    label = label[:tag.start()].rstrip()
+                    n["kind"] = tag[1]
+                if label.endswith("(ref)"):
+                    label = label[:-5].rstrip()
+                    n["is_ref"] = True
+                co_tag = re.search(r"\s*\(co-actors:\s*([^)]+)\)$", label)
+                if co_tag:
+                    label = label[:co_tag.start()].rstrip()
+                    n["co_actors"] = co_tag[1].split(",")
+                label = text(label)
+            if action and label in ("Co-actor only", "No linked use case"):
+                raise ValueError("Lane placeholder is not an action")
+            kind = n.get("kind", "auxiliary" if action and actor == aux else "primary")
+            ref, co = n.get("is_ref", False), n.get("co_actors", [])
+            if kind not in ("primary", "required", "optional", "auxiliary") or not isinstance(ref, bool):
+                raise ValueError("Invalid action attributes")
+            if not action and (ref or co or kind != "primary"):
+                raise ValueError("Action attributes on non-action node")
+            if not isinstance(co, list):
+                raise ValueError("Invalid co_actors")
+            by_id[key] = {"id": key, "type": n["type"], "actor": actor, "label": label,
+                          "kind": kind, "is_ref": ref}
+            if co:
+                by_id[key]["co_actors"] = list(dict.fromkeys(text(c) for c in co))
+        types = {n["type"] for n in by_id.values()}
+        if not {"start", "end", "action"} <= types <= {"start", "end", "action", "decision"}:
+            raise ValueError("Invalid flowchart node types")
+
+        links = []
+        exits = {key: [] for key in by_id}
+        reverse = {key: [] for key in by_id}
+        for e in edges:
+            a, b = text(e["from"]), text(e["to"])
+            if a not in by_id or b not in by_id:
+                raise ValueError("Unknown flowchart edge endpoint")
+            edge = {"from": a, "to": b}
+            if "condition" in e:
+                edge.update(condition=text(e["condition"]).lower(), type="branch")
+            else:
+                edge["type"] = "sequence" if by_id[a]["actor"] == by_id[b]["actor"] else "handoff"
+            exits[a].append(edge)
+            reverse[b].append(a)
+            links.append(edge)
+        for key, n in by_id.items():
+            if n["type"] == "decision":
+                if sorted(e.get("condition", "") for e in exits[key]) != ["no", "yes"]:
+                    raise ValueError("Expected exactly yes/no exits for each decision")
+
+        # Closing brackets cannot restore a missing path after truncation.
+        def reachable(initial, adjacency):
+            pending, seen = list(initial), set()
+            while pending:
+                key = pending.pop()
+                if key not in seen:
+                    seen.add(key)
+                    pending.extend(adjacency[key])
+            return seen
+
+        forward = {k: [e["to"] for e in group] for k, group in exits.items()}
+        for typ, adjacency in (("start", forward), ("end", reverse)):
+            roots = [k for k, n in by_id.items() if n["type"] == typ]
+            if reachable(roots, adjacency) != set(by_id):
+                raise ValueError("Incomplete flowchart path")
+        return {"system_boundary": {"name": title, "is_present": present}, "actors": actors,
+                "nodes": list(by_id.values()), "edges": links,
+                "overall_description": text(data["overall_description"]) if data.get("overall_description") else ""}
+
+    def _parse_flowchart_response(self, response: str, flowchart_path: str = "") -> Dict:
+        try:
+            start = response.find("{")
+            if start < 0:
+                raise ValueError("Missing JSON object")
+            raw = response[start:].strip().removesuffix("```").rstrip()
+            repaired = False
+            try:
+                data, _ = json.JSONDecoder().raw_decode(raw)
+            except json.JSONDecodeError:
+                data = json.loads(self._fix_truncated_json(raw))
+                repaired = True
+            graph = self._normalize_flowchart(data)
+            semantic = self._derive_flowchart_semantics(graph)
+            result = {"system_boundary": graph["system_boundary"], "actors": graph["actors"],
+                      **semantic, "nodes": graph["nodes"], "edges": graph["edges"],
+                      "overall_description": graph["overall_description"]}
+            return {"description": json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+                    "success": True, "repaired": repaired}
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            return {"description": str(response)[:500], "success": False, "error": str(exc)}
 
     def get_lora_status(self) -> dict:
         """

@@ -3,7 +3,7 @@ MoE Expert Router - Simple Rule-based Routing with Parameterized Expert Selectio
 基于规则的简单路由 + 参数化专家选择
 
 路由策略:
-1. 根据输入类型(text/image/uml/general)进行简单规则路由
+1. 根据输入类型(text/image/flowchart/general)进行简单规则路由
 2. 支持通过参数指定专家变体(用于对比实验)
 3. 使用最优默认变体(对比实验后确定)
 
@@ -51,7 +51,7 @@ class ExpertRouter:
     DEFAULT_EXPERTS = {
         'text': 'text_expert',
         'image': 'image_expert',
-        'uml': 'uml_expert',
+        'flowchart': 'flowchart_expert',
         'general': 'general_expert'
     }
 
@@ -73,7 +73,7 @@ class ExpertRouter:
         包含4个专家:
         - text_expert: 1个
         - image_expert: 1个
-        - uml_expert: 1个
+        - flowchart_expert: 1个
         - general_expert: 1个
 
         重要：所有Expert都基于Qwen-7B-Chat训练，在qwen_text环境执行
@@ -81,7 +81,7 @@ class ExpertRouter:
         registry = {
             'text': [],
             'image': [],
-            'uml': [],
+            'flowchart': [],
             'general': []
         }
 
@@ -105,13 +105,13 @@ class ExpertRouter:
             is_default=True
         ))
 
-        # UML Expert: 1个
-        registry['uml'].append(ExpertConfig(
-            name='uml_expert',
-            expert_type='uml',
+        # FlowChart Expert: 1个
+        registry['flowchart'].append(ExpertConfig(
+            name='flowchart_expert',
+            expert_type='flowchart',
             model_version='qwen-7b',
             dataset_variant=None,
-            path=str(self.lora_weights_dir / 'uml_expert'),
+            path=str(self.lora_weights_dir / 'flowchart_expert'),
             is_default=True
         ))
 
@@ -137,11 +137,11 @@ class ExpertRouter:
 
         Args:
             input_data: 输入数据字典，包含:
-                - type: 'text', 'image', 'uml', 'general'
+                - type: 'text', 'image', 'flowchart', 'general'
                 - content: 实际内容
             expert_variant: 指定专家变体(对比实验用)，例如:
                 - 'image_expert_qwen25'
-                - 'uml_expert_dataset_qwen3'
+                - 'flowchart_expert_dataset_qwen3'
                 - None表示使用默认专家
 
         Returns:
@@ -149,7 +149,7 @@ class ExpertRouter:
         """
         input_type = input_data.get('type', '').lower()
 
-        if input_type not in ['text', 'image', 'uml', 'general']:
+        if input_type not in ['text', 'image', 'flowchart', 'general']:
             input_type = 'general'
 
         if expert_variant:
@@ -194,7 +194,7 @@ class ExpertRouter:
         列出专家
 
         Args:
-            expert_type: 专家类型过滤('text'/'image'/'uml'/'general')
+            expert_type: 专家类型过滤('text'/'image'/'flowchart'/'general')
             only_defaults: 只列出默认专家
 
         Returns:
@@ -217,7 +217,7 @@ class ExpertRouter:
         获取指定类型的所有可用专家变体名称
 
         Args:
-            expert_type: 'text', 'image', 'uml', 'general'
+            expert_type: 'text', 'image', 'flowchart', 'general'
 
         Returns:
             专家变体名称列表

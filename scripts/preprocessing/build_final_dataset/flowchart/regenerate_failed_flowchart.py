@@ -1,6 +1,6 @@
 """
-UML众包指令批次修复脚本
-基于uml_interim_generate_dataset.py的生成逻辑和image_dataset_regenerate.py的修复逻辑
+FlowChart众包指令批次修复脚本
+基于generate_instructions_flowchart.py的生成逻辑和regenerate_failed.py的修复逻辑
 核心特性:
 1. 继承稳定的浏览器自动化功能
 2. 批次完整性检查:如果批次中有任何ERROR,整个批次重新生成
@@ -13,6 +13,7 @@ UML众包指令批次修复脚本
 """
 
 import os
+from pathlib import Path
 import time
 import pandas as pd
 from selenium import webdriver
@@ -31,18 +32,18 @@ import json
 
 # ==================== 配置参数 ====================
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-DATASET_PATH = r"dataset/uml"
+DATASET_PATH = Path(__file__).resolve().parents[4] / "data/dataset/flowchart"
 GPT_URL = "https://sass-node1.chatshare.biz/"
 
 # 目标文件
-CSV_FILE = "uml_dataset.csv"
+CSV_FILE = "flowchart_dataset.csv"
 
 BATCH_SIZE = 1  # 批次大小(与首次生成保持一致)
 WAIT_NEW_RESPONSE_TIMEOUT = 60  # 等待新回复最多60秒
 CONTENT_STABLE_CHECKS = 3  # 内容稳定性检查次数
 ENABLE_PERIOD_CHECK = False  # 句号检测开关（默认关闭）
 
-# ==================== 10个领域的优质示例库 (从uml_interim_generate_dataset.py复制) ====================
+# ==================== 10个领域的优质示例库 (从generate_instructions_flowchart.py复制) ====================
 DOMAIN_EXAMPLES = {
     "ecommerce": {
         "json": """{
@@ -267,7 +268,7 @@ Things to Avoid: Do not use actor position values to determine business logic or
 
 
 # ==================== System Prompt (统一使用英文版本) ====================
-SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input UML Use Case Diagram structured data (JSON format), write an English task instruction for crowdsourcing workers.
+SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input FlowChart structured data (JSON format), write an English task instruction for crowdsourcing workers.
 
 Core Principles:
 1. Data-Driven: Actor names and Use Case names in the instruction must strictly reference the original names from JSON source data. Do not omit, abbreviate, or rewrite.
@@ -294,16 +295,16 @@ CRITICAL RULES:
 Reference Example:
 {example}
 
-Please generate instructions for the following {count} UML use case diagram(s). Strictly follow the format below and do not add extra explanations:
+Please generate instructions for the following {count} FlowChart(s). Strictly follow the format below and do not add extra explanations:
 
-{uml_data}
+{flowchart_data}
 
 """
 
 
 # ==================== 修复工具类 ====================
-class UMLBatchRepairer:
-    """UML批次修复器 - 继承稳定功能并新增完整性检查"""
+class FlowChartBatchRepairer:
+    """FlowChart批次修复器 - 继承稳定功能并新增完整性检查"""
 
     def __init__(self):
         self.driver = None
@@ -334,7 +335,7 @@ class UMLBatchRepairer:
             options.add_argument('--disable-dev-shm-usage')
             options.add_argument('--disable-gpu')
 
-            user_data_dir = os.path.join(os.getcwd(), 'chrome_user_data_uml_repair')
+            user_data_dir = os.path.join(os.getcwd(), 'chrome_user_data_flowchart_repair')
             if not os.path.exists(user_data_dir):
                 os.makedirs(user_data_dir)
             options.add_argument(f'--user-data-dir={user_data_dir}')
@@ -949,9 +950,9 @@ class UMLBatchRepairer:
         result = f"Definition: {def_content}\nEmphasis & Caution: {emp_content}\nThings to Avoid: {avoid_content}"
         return result
 
-    def parse_uml_instruction(self, response_text):
+    def parse_flowchart_instruction(self, response_text):
         """
-        解析UML指令 - 三段式格式
+        解析FlowChart指令 - 三段式格式
         适配【图像N】格式和普通格式
         返回: instruction字符串 或 None
         """
@@ -1047,7 +1048,7 @@ class UMLBatchRepairer:
 
     def clean_json_data(self, json_str):
         """
-        UML专用：移除position等无关视觉字段
+        FlowChart专用：移除position等无关视觉字段
         保留所有业务逻辑相关字段
         """
         try:
@@ -1210,7 +1211,7 @@ class UMLBatchRepairer:
 
     def process_batch(self, batch_data, start_idx, batch_num, max_retries=3):
         """
-        处理单个批次(使用UML专用Prompt模板)
+        处理单个批次(使用FlowChart专用Prompt模板)
         batch_data: [(header, description), ...]
         """
         print(f"\n{'='*60}")
@@ -1225,17 +1226,17 @@ class UMLBatchRepairer:
         print(f"  🏷️ 识别领域: {domain}")
         print(f"  📝 使用示例: {domain} 领域\n")
 
-        # 构建UML数据文本（清洗后）
+        # 构建FlowChart数据文本（清洗后）
         data_text = ""
         for i, (header, description) in enumerate(batch_data, 1):
             # 清洗JSON数据（移除position等无关字段）
             cleaned_json = self.clean_json_data(description)
-            data_text += f"{i}. [UML Diagram: {header}]\n{cleaned_json}\n\n"
+            data_text += f"{i}. [FlowChart Diagram: {header}]\n{cleaned_json}\n\n"
 
         prompt = SYSTEM_PROMPT.format(
             example=example_text,
             count=len(batch_data),
-            uml_data=data_text
+            flowchart_data=data_text
         )
 
         # 重试循环
@@ -1299,7 +1300,7 @@ class UMLBatchRepairer:
                 break
 
         # 解析指令
-        instruction = self.parse_uml_instruction(response)
+        instruction = self.parse_flowchart_instruction(response)
 
         if instruction:
             # 验证格式
@@ -1412,7 +1413,7 @@ class UMLBatchRepairer:
         """主运行函数"""
         start_time = datetime.now()
         print(f"\n{'=' * 60}")
-        print(f"{'UML批次完整性修复系统':^60}")
+        print(f"{'FlowChart批次完整性修复系统':^60}")
         print(f"{'=' * 60}")
         print(f"开始时间: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"批次大小: {BATCH_SIZE} 条/批")
@@ -1462,5 +1463,5 @@ class UMLBatchRepairer:
 
 # ==================== 主程序 ====================
 if __name__ == "__main__":
-    repairer = UMLBatchRepairer()
+    repairer = FlowChartBatchRepairer()
     repairer.run()

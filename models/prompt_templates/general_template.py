@@ -1,7 +1,7 @@
 """
 通用专家指令生成Prompt模板
-功能:将多种类型的输入(文本需求/图像描述/UML描述)转换为众包指令
-输入:自动检测输入类型,可以是文本、图像JSON或UML JSON
+功能:将多种类型的输入(文本需求/图像描述/FlowChart描述)转换为众包指令
+输入:自动检测输入类型,可以是文本、图像JSON或FlowChart JSON
 输出:三段式众包指令(Definition / Emphasis & Caution / Things to Avoid)
 
 通用专家作为兜底专家,需要处理所有类型的输入
@@ -15,10 +15,10 @@ class GeneralInstructionTemplate:
     """通用专家Prompt模板 - 自动检测输入类型并调用对应子模板"""
 
     # 系统提示词(通用版本)
-    SYSTEM_PROMPT = """You are an expert crowdsourcing task designer. Based on the input (which may be a text requirement, image description, or UML diagram description), write an English task instruction for crowdsourcing workers.
+    SYSTEM_PROMPT = """You are an expert crowdsourcing task designer. Based on the input (which may be a text requirement, image description, or FlowChart description), write an English task instruction for crowdsourcing workers.
 
 Core Principles:
-1. Adapt to Input Type: Recognize whether the input is a text requirement, image annotation task, or UML diagram task, and generate appropriate instructions.
+1. Adapt to Input Type: Recognize whether the input is a text requirement, image annotation task, or FlowChart task, and generate appropriate instructions.
 2. Extreme Conciseness: Keep all sections brief and focused.
 3. Structured Format: Strictly follow the three-part format.
 4. English Output: Always output in English."""
@@ -34,7 +34,7 @@ CRITICAL RULES:
 - Each section must be on a separate line
 - Each line must start with the section label (Definition: / Emphasis & Caution: / Things to Avoid:)
 - For image tasks, explicitly mention "draw bounding boxes" in Definition
-- For UML tasks, specify the diagram type (class/sequence/use case) in Definition
+- For FlowChart tasks, describe the workflow and participating roles in Definition
 - Keep all sections concise
 - Output ONLY these three lines, nothing else"""
 
@@ -47,7 +47,7 @@ CRITICAL RULES:
             input_data: 输入数据(str或dict)
 
         Returns:
-            str: 'text', 'image', 或 'uml'
+            str: 'text', 'image', 或 'flowchart'
         """
         # 如果是字典,先转为字符串再检测
         if isinstance(input_data, dict):
@@ -65,15 +65,16 @@ CRITICAL RULES:
                     # 图像特征:有objects和scene
                     if 'objects' in details and 'scene' in details:
                         return 'image'
-                    # UML特征:有diagram_type
+                    # FlowChart特征:有diagram_type
                     if 'diagram_type' in details:
-                        return 'uml'
+                        return 'flowchart'
 
-                # 检查是否为UML描述JSON
-                if 'diagram_type' in parsed:
-                    return 'uml'
+                # 检查是否为FlowChart描述JSON
+                if ('diagram_type' in parsed or {'nodes', 'edges'} <= parsed.keys()
+                        or {'actors', 'use_cases'} <= parsed.keys()):
+                    return 'flowchart'
 
-                # 有description但不是image/uml,当作文本
+                # 有description但不是image/flowchart,当作文本
                 if 'description' in parsed:
                     return 'text'
 
@@ -93,8 +94,8 @@ CRITICAL RULES:
         支持强制指定类型以提高可控性
 
         Args:
-            input_data: 输入数据(文本/图像JSON/UML JSON)
-            force_type: 强制指定类型('text'/'image'/'uml'),None则自动检测
+            input_data: 输入数据(文本/图像JSON/FlowChart JSON)
+            force_type: 强制指定类型('text'/'image'/'flowchart'),None则自动检测
 
         Returns:
             str: 完整的prompt(Qwen对话格式)
@@ -113,8 +114,8 @@ CRITICAL RULES:
 
         # 处理输入数据格式
         if isinstance(input_data, dict):
-            # 如果是UML类型，过滤actor中的position字段
-            if input_type == 'uml' and 'actors' in input_data:
+            # 如果是FlowChart类型，过滤actor中的position字段
+            if input_type == 'flowchart' and 'actors' in input_data:
                 import copy
                 input_data_copy = copy.deepcopy(input_data)
                 if isinstance(input_data_copy['actors'], list):
@@ -135,8 +136,8 @@ CRITICAL RULES:
             try:
                 # 尝试解析并转为压缩JSON（无空格、无换行）
                 parsed = json.loads(input_data)
-                # 如果是UML类型，过滤actor中的position字段
-                if input_type == 'uml' and 'actors' in parsed:
+                # 如果是FlowChart类型，过滤actor中的position字段
+                if input_type == 'flowchart' and 'actors' in parsed:
                     import copy
                     parsed_copy = copy.deepcopy(parsed)
                     if isinstance(parsed_copy['actors'], list):
@@ -169,13 +170,13 @@ Task: Generate an image annotation instruction for crowdsourcing workers to draw
 
 {GeneralInstructionTemplate.FORMAT_INSTRUCTIONS}"""
 
-        elif input_type == 'uml':
-            user_message = f"""UML diagram description (JSON format):
+        elif input_type == 'flowchart':
+            user_message = f"""FlowChart description (JSON format):
 ```json
 {input_str}
 ```
 
-Task: Generate a UML diagram analysis instruction for crowdsourcing workers.
+Task: Generate a FlowChart analysis instruction for crowdsourcing workers.
 
 {GeneralInstructionTemplate.FORMAT_INSTRUCTIONS}"""
 

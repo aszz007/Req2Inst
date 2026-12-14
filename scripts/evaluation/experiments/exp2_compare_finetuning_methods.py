@@ -4,7 +4,7 @@ Experiment 2: Fine-Tuning Method Comparison
 
 Compare all 5 fine-tuning methods across 4 expert types:
   Methods: lora_moe, lora_single, p_tuning, prompt_tuning, full_finetuning
-  Expert types: text, image, uml, general
+  Expert types: text, image, flowchart, general
 
 Output: outputs/evaluations/experiments/exp2_finetuning_methods/
 """
@@ -25,7 +25,7 @@ import numpy as np
 
 from config.settings import get_path_config
 from src.training.data_loader import (
-    TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+    TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
     GeneralDatasetLoader, split_dataset_for_expert
 )
 from src.baselines.inference_utils import (
@@ -41,7 +41,7 @@ CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp2_finetuning_methods'
 
 METHODS = ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning', 'full_finetuning']
-EXPERT_TYPES = ['text', 'image', 'uml', 'general']
+EXPERT_TYPES = ['text', 'image', 'flowchart', 'general']
 
 # P-Tuning v2 and Prompt Tuning use soft prompt embeddings trained in FP16/BF16.
 # Loading them onto a 4bit quantized base causes attention distribution collapse
@@ -51,7 +51,7 @@ METHODS_REQUIRE_FP16 = {'p_tuning', 'prompt_tuning'}
 BATCH_SIZE_MAP = {
     'text': 16,
     'image': 16,
-    'uml': 8,
+    'flowchart': 8,
     'general': 12,
 }
 
@@ -67,11 +67,11 @@ EXPERT_CLASS_MAP = None  # Imported lazily to avoid loading torch at module leve
 
 
 def _get_expert_class(expert_type):
-    from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+    from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
     return {
         'text': TextExpert,
         'image': ImageExpert,
-        'uml': UMLExpert,
+        'flowchart': FlowChartExpert,
         'general': GeneralExpert,
     }[expert_type]
 
@@ -82,8 +82,8 @@ def _load_test_data(expert_type):
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
-    elif expert_type == 'uml':
-        data = UMLDatasetLoader().load_csv_file()
+    elif expert_type == 'flowchart':
+        data = FlowChartDatasetLoader().load_csv_file()
     else:  # general
         data = GeneralDatasetLoader().load_all_data()
 

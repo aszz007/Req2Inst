@@ -24,7 +24,7 @@ The main inference entrypoint uses `inputs/` by default. Organize local files as
 inputs/
   text/   # .txt requirement files
   image/  # local .jpg or .png image requirements
-  uml/    # local .jpg or .png diagram requirements
+  flowchart/    # local .jpg or .png diagram requirements
 ```
 
 If the directory is absent, the main entrypoint creates this structure and asks the user to add files. Local inputs may contain confidential or copyrighted material; review them before use and do not commit them.

@@ -51,7 +51,7 @@ def _build_few_shot_prompt(
 
     Args:
         input_text: Actual query input
-        input_type: One of 'text', 'image', 'uml'
+        input_type: One of 'text', 'image', 'flowchart'
         n_shots: Number of examples to prepend
         examples: List of dicts with keys 'input' and 'output'. Only the
                   first n_shots entries are used.
@@ -63,7 +63,7 @@ def _build_few_shot_prompt(
     type_desc = {
         'text': 'software requirements to crowdsourcing instruction',
         'image': 'image description to crowdsourcing annotation instruction',
-        'uml': 'UML use-case description to crowdsourcing instruction',
+        'flowchart': 'FlowChart description to crowdsourcing instruction',
     }.get(input_type, 'requirements to crowdsourcing instruction')
 
     system_content = (
@@ -197,7 +197,7 @@ class ZeroShotGenerator:
 
         Args:
             input_text: Raw requirement / description string.
-            input_type: 'text', 'image', or 'uml'.
+            input_type: 'text', 'image', or 'flowchart'.
             n_shots: Number of few-shot examples to prepend (0 = zero-shot).
             examples: Example dicts with keys 'input' and 'output'.
                       Required when n_shots > 0.
@@ -254,7 +254,7 @@ class ZeroShotGenerator:
 
         Args:
             inputs: List of input strings.
-            input_type: 'text', 'image', or 'uml'.
+            input_type: 'text', 'image', or 'flowchart'.
             n_shots: Number of few-shot examples to prepend.
             examples: Example dicts with keys 'input' and 'output'.
             batch_size: Number of prompts per GPU forward pass.  Defaults to 8

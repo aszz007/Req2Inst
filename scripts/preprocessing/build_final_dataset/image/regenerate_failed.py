@@ -781,7 +781,7 @@ class ImageBatchRepairer:
     def process_batch(self, image_data_batch, start_idx):
         """
         处理单条图像数据（BATCH_SIZE=1）
-        硬编码完整prompt，采用UML的稳定处理逻辑
+        硬编码完整prompt，采用FlowChart的稳定处理逻辑
         返回是否发生重试的标志
         """
         print(f"\n{'=' * 60}")
@@ -805,7 +805,7 @@ class ImageBatchRepairer:
             # 如果不是有效JSON，直接使用
             json_str = description
 
-        # 硬编码完整Prompt（采用纯文本格式，与UML代码一致）
+        # 硬编码完整Prompt（采用纯文本格式，与FlowChart代码一致）
         prompt = f"""You are a computer vision data expert and crowdsourcing task designer. Based on the input image analysis structured data, write an English image annotation instruction for crowdsourcing workers.
 
 Core Principles:

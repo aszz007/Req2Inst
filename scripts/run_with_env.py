@@ -24,8 +24,8 @@ ENV_MAP = {
     'text': 'qwen_text',
     'image_qwen2.5': 'qwen_vision25',
     'image_qwen3': 'qwen_vision3',
-    'uml_qwen2.5': 'qwen_vision25',
-    'uml_qwen3': 'qwen_vision3',
+    'flowchart_qwen2.5': 'qwen_vision25',
+    'flowchart_qwen3': 'qwen_vision3',
 }
 
 
@@ -108,7 +108,7 @@ def main():
         print(f"\n可用环境类型: {', '.join(ENV_MAP.keys())}")
         print("\n示例:")
         print(
-            "  python scripts/run_with_env.py --env uml_qwen3 --script scripts/preprocessing/uml/recognize_uml.py --single data/test.png --streaming")
+            "  python scripts/run_with_env.py --env flowchart_qwen3 --script scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --single data/test.png --streaming")
         sys.exit(1)
 
     exit_code = run_in_env(env_name, script_path, script_args)

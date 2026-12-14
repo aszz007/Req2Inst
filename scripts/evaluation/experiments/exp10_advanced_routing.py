@@ -5,7 +5,7 @@ Experiment 10: Advanced Routing Strategy - Learned Router vs Output Ensemble
 Phase 1: 特征提取 + Learned Router训练（~30min，必做）
   - 从Exp9 Oracle标签构建训练集
   - 提取基础模型hidden states作为特征
-  - 训练MLP分类器（4类：text/image/uml/general）
+  - 训练MLP分类器（4类：text/image/flowchart/general）
 
 Phase 2: Output Ensemble评估（~1.5h，必做）
   - 使用Learned Router权重作为融合系数
@@ -75,7 +75,7 @@ import seaborn as sns
 
 from config.settings import get_path_config
 from src.training.data_loader import (
-    TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+    TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
     GeneralDatasetLoader, split_dataset_for_expert,
 )
 from src.baselines.inference_utils import (
@@ -98,8 +98,8 @@ PLOT_DIR = EXP_DIR / 'plots'
 ROUTER_CKPT_DIR = path_cfg.OUTPUTS_DIR.parent / 'checkpoints' / 'exp10_learned_router'
 FEATURE_CACHE_DIR = CACHE_DIR / 'exp10_router_features'
 
-ALL_TYPES = ['text', 'image', 'uml', 'general']
-SPECIALIZED_TYPES = ['text', 'image', 'uml']
+ALL_TYPES = ['text', 'image', 'flowchart', 'general']
+SPECIALIZED_TYPES = ['text', 'image', 'flowchart']
 
 # ─────────────────────────────────────────────
 # v13 诊断模式：模块级累加器
@@ -181,9 +181,9 @@ def _build_prompt_for_sample(sample: dict) -> tuple:
         pass
 
     try:
-        if data_type == 'uml':
-            from models.prompt_templates.uml_template import UMLInstructionTemplate
-            return UMLInstructionTemplate.build_prompt(input_text), 'uml_template'
+        if data_type == 'flowchart':
+            from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
+            return FlowChartInstructionTemplate.build_prompt(input_text), 'flowchart_template'
     except (ImportError, AttributeError):
         pass
 
@@ -196,12 +196,12 @@ def _detect_datatype(sample: dict) -> str:
     从样本 dict 推断 data_type，优先取显式字段，否则根据 input 内容猜测。
     """
     dt = sample.get('data_type') or sample.get('type') or sample.get('domain')
-    if dt in ('text', 'image', 'uml', 'general'):
+    if dt in ('text', 'image', 'flowchart', 'general'):
         return dt
     # 根据 input 格式猜测
     inp = str(sample.get('input', ''))
     if inp.strip().startswith('{') or inp.strip().startswith('['):
-        # JSON 格式 → image 或 uml；无法区分时保守取 general
+        # JSON 格式 → image 或 flowchart；无法区分时保守取 general
         return 'general'
     return 'text'
 
@@ -229,8 +229,8 @@ def _load_test_data(expert_type):
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
-    elif expert_type == 'uml':
-        data = UMLDatasetLoader().load_csv_file()
+    elif expert_type == 'flowchart':
+        data = FlowChartDatasetLoader().load_csv_file()
     else:
         data = GeneralDatasetLoader().load_all_data()
     _, _, test_data = split_dataset_for_expert(data, expert_type)
@@ -269,7 +269,7 @@ def run_phase1(args, exp9_phase1):
     """
     Phase 1: 提取特征 + 训练Learned Router
 
-    训练集: text_test + image_test + uml_test 的Oracle标签（共~498条）
+    训练集: text_test + image_test + flowchart_test 的Oracle标签（共~498条）
     验证集: general_test 前80%（约398条）
 
     Returns:
@@ -443,12 +443,12 @@ def run_phase1(args, exp9_phase1):
     cm = confusion_matrix(all_y_true, all_y_pred, labels=[0, 1, 2, 3])
     report = classification_report(
         all_y_true, all_y_pred,
-        target_names=['text', 'image', 'uml', 'general'],
+        target_names=['text', 'image', 'flowchart', 'general'],
         output_dict=True, zero_division=0
     )
     logger.info(
         f"  全域分类报告:\n"
-        f"{classification_report(all_y_true, all_y_pred, target_names=['text','image','uml','general'], zero_division=0)}"
+        f"{classification_report(all_y_true, all_y_pred, target_names=['text','image','flowchart','general'], zero_division=0)}"
     )
 
     results = {
@@ -481,7 +481,7 @@ def _rebuild_per_sample_labels(domain, test_data, args):
 
     # 收集各专家在该domain上的缓存
     # 注意：exp3 的跨域矩阵只涵盖 SPECIALIZED_TYPES × SPECIALIZED_TYPES（3×3），
-    # general 专家从未在专化域（text/image/uml）上评估过，因此：
+    # general 专家从未在专化域（text/image/flowchart）上评估过，因此：
     #   - domain in SPECIALIZED_TYPES 时跳过 general 专家（无对应缓存）
     #   - 不能用 lora_moe/general_predictions.json 替代，那是 general 域的预测，
     #     索引不对应当前 domain 的测试样本，会引入纯噪声标签
@@ -629,8 +629,8 @@ def _train_router(router, train_X, train_y, val_X, val_y, args):
     class_counts = np.bincount(train_y, minlength=4).astype(float)
     class_weights = np.where(class_counts > 0, 1.0 / class_counts, 0.0)
     class_weights = class_weights / (class_weights.mean() + 1e-9)
-    logger.info(f"  类别样本数: {dict(zip(['text','image','uml','general'], class_counts.astype(int)))}")
-    logger.info(f"  类别权重:   {dict(zip(['text','image','uml','general'], class_weights.round(3)))}")
+    logger.info(f"  类别样本数: {dict(zip(['text','image','flowchart','general'], class_counts.astype(int)))}")
+    logger.info(f"  类别权重:   {dict(zip(['text','image','flowchart','general'], class_weights.round(3)))}")
 
     criterion = nn.CrossEntropyLoss(
         weight=torch.tensor(class_weights, dtype=torch.float32).to(device),
@@ -963,25 +963,25 @@ def _run_output_ensemble(router, features, general_test, args):
     # ensemble_groups: 按 (expert1, expert2) 分组，后续批量 GPU 推理
     # sample_meta    : 保存每条样本的路由元信息，供最终重新排序（reassemble）用
     #
-    # ── v11 修复：双向对称OOD修正 + UML参数提升 ──
-    # 根因分析（v10遗留bug）：OOD修正仅处理expert1=uml的情况，
-    #   对称情况（general+uml、image+uml等）中非UML专家以高权重（~73%）
-    #   面对UML模板完全OOD，严重污染融合输出。
+    # ── v11 修复：双向对称OOD修正 + FlowChart参数提升 ──
+    # 根因分析（v10遗留bug）：OOD修正仅处理expert1=flowchart的情况，
+    #   对称情况（general+flowchart、image+flowchart等）中非FlowChart专家以高权重（~73%）
+    #   面对FlowChart模板完全OOD，严重污染融合输出。
     # v11修复：泛化为双向对称OOD修正（_TEMPLATE_OOD_FACTORS），
-    #   UML OOD因子从0.15降至0.05，max_new_tokens 320→450，
+    #   FlowChart OOD因子从0.15降至0.05，max_new_tokens 320→450，
     #   soft_limit 65%→70%，eos_boost_rate 0.12→0.08。
 
     sample_meta = []          # [(i, expert1, expert2, w1, w2, w1_raw, template_name), ...]
     cache_results = {}        # {i: pred_str}
     ensemble_groups = defaultdict(list)   # {(e1, e2): [(i, prompt_str, w1, w2), ...]}
     template_usage: defaultdict = defaultdict(int)   # {template_name: count}
-    uml_ensemble_count = 0   # [DEBUG] 统计进入 ensemble 的 UML 域样本数
+    flowchart_ensemble_count = 0   # [DEBUG] 统计进入 ensemble 的 FlowChart 域样本数
 
     # v12: OOD修正后权重阈值 —— 当OOD修正使dominant expert权重>=此值时，
     # 使用缓存预测而非ensemble生成。原因：
     #   (1) OOD修正后secondary expert权重仅~1-5%，融合效果几乎为零
     #   (2) 自回归生成中即使1%的概率噪声也会导致token选择偏移，累积后
-    #       使输出序列与纯单专家结果显著不同（尤其UML域长输出受影响最大）
+    #       使输出序列与纯单专家结果显著不同（尤其FlowChart域长输出受影响最大）
     #   (3) 缓存的单专家预测由完整推理流程生成，质量有保障
     # 此阈值仅在OOD修正后生效，不影响text+general等真正需要融合的组
     _POST_OOD_CACHE_THRESHOLD = 0.95
@@ -989,7 +989,7 @@ def _run_output_ensemble(router, features, general_test, args):
     # v12: 预计算每个样本的OOD修正后权重，用于决定是否需要ensemble生成
     # OOD修正逻辑与 _process_minibatch 中保持一致
     _TEMPLATE_OOD_FACTORS_PRE = {
-        'uml': 0.05,
+        'flowchart': 0.05,
         'image': 0.4,
     }
     _GENERAL_LEAD_FACTOR_PRE = 0.7
@@ -1060,13 +1060,13 @@ def _run_output_ensemble(router, features, general_test, args):
                 expert1, 'general', i, preloaded_caches
             )
         else:
-            if data_type == 'uml':
-                uml_ensemble_count += 1
+            if data_type == 'flowchart':
+                flowchart_ensemble_count += 1
             sample_meta.append((i, expert1, expert2, w1, w2, w1_raw, tpl_name))
             ensemble_groups[(expert1, expert2)].append((i, prompt_str, w1, w2))
 
     logger.info(f"  [DEBUG] 模板使用分布: {dict(template_usage)}")
-    logger.info(f"  [v12] UML域进入ensemble: {uml_ensemble_count}条 (双向OOD修正+增强参数)")
+    logger.info(f"  [v12] FlowChart域进入ensemble: {flowchart_ensemble_count}条 (双向OOD修正+增强参数)")
 
     # v12: 统计OOD修正后被重定向到缓存的样本数
     n_raw_high_conf = sum(1 for (_, _, _, _, _, w1r, _) in sample_meta if w1r >= 0.85)
@@ -1078,15 +1078,15 @@ def _run_output_ensemble(router, features, general_test, args):
     for (e1, e2), items in sorted(ensemble_groups.items(), key=lambda x: -len(x[1])):
         avg_w1 = np.mean([w1 for (_, _, w1, _) in items])
         avg_w2 = np.mean([w2 for (_, _, _, w2) in items])
-        is_uml_grp = (e1 == 'uml' or e2 == 'uml')
+        is_flowchart_grp = (e1 == 'flowchart' or e2 == 'flowchart')
         # 统计组内各模板类型分布
         tpl_counts = defaultdict(int)
         for (idx, prompt_s, _, _) in items:
             tpl_counts[_detect_template_from_prompt(prompt_s)] += 1
         ood_tag = ""
-        if is_uml_grp:
-            n_uml_tpl = tpl_counts.get('uml', 0)
-            ood_tag = f" [UML增强, UML模板={n_uml_tpl}条将做OOD修正]"
+        if is_flowchart_grp:
+            n_flowchart_tpl = tpl_counts.get('flowchart', 0)
+            ood_tag = f" [FlowChart增强, FlowChart模板={n_flowchart_tpl}条将做OOD修正]"
         logger.info(
             f"    [v12 组] {e1}+{e2}: {len(items)}条, "
             f"avg_w1={avg_w1:.2f}, avg_w2={avg_w2:.2f}"
@@ -1318,36 +1318,36 @@ def _run_output_ensemble(router, features, general_test, args):
             f"ROUGE-L={np.mean(scores):.4f} (std={np.std(scores):.4f}), "
             f"avg_pred_chars={avg_len:.0f}"
         )
-    # [DEBUG] UML域ensemble专项：区分ensemble输出 vs 缓存回退，帮助定位参数效果
-    uml_ensemble_samples = [
+    # [DEBUG] FlowChart域ensemble专项：区分ensemble输出 vs 缓存回退，帮助定位参数效果
+    flowchart_ensemble_samples = [
         s for s in samples
-        if s.get('data_type') == 'uml' and s.get('index') in ensemble_results
+        if s.get('data_type') == 'flowchart' and s.get('index') in ensemble_results
     ]
-    uml_cache_samples = [
+    flowchart_cache_samples = [
         s for s in samples
-        if s.get('data_type') == 'uml' and s.get('index') not in ensemble_results
+        if s.get('data_type') == 'flowchart' and s.get('index') not in ensemble_results
     ]
-    if uml_ensemble_samples:
-        uml_ens_rouges = []
-        uml_ens_lens = []
-        for s in uml_ensemble_samples:
+    if flowchart_ensemble_samples:
+        flowchart_ens_rouges = []
+        flowchart_ens_lens = []
+        for s in flowchart_ensemble_samples:
             pred, ref = s.get('prediction', ''), s.get('reference', '')
             if pred and ref:
                 try:
                     sc = _scorer.score(ref, pred)['rougeL'].fmeasure
-                    uml_ens_rouges.append(sc)
-                    uml_ens_lens.append(len(pred))
+                    flowchart_ens_rouges.append(sc)
+                    flowchart_ens_lens.append(len(pred))
                 except Exception:
                     pass
         logger.info(
-            f"  [DEBUG][UML-ensemble] ensemble输出={len(uml_ensemble_samples)}条, "
-            f"avg_ROUGE-L={np.mean(uml_ens_rouges):.4f}, "
-            f"avg_chars={np.mean(uml_ens_lens):.0f}, "
-            f"长输出(>700chars)={sum(1 for l in uml_ens_lens if l > 700)}条"
+            f"  [DEBUG][FlowChart-ensemble] ensemble输出={len(flowchart_ensemble_samples)}条, "
+            f"avg_ROUGE-L={np.mean(flowchart_ens_rouges):.4f}, "
+            f"avg_chars={np.mean(flowchart_ens_lens):.0f}, "
+            f"长输出(>700chars)={sum(1 for l in flowchart_ens_lens if l > 700)}条"
         )
-    if uml_cache_samples:
+    if flowchart_cache_samples:
         logger.info(
-            f"  [DEBUG][UML-cache] 缓存单专家={len(uml_cache_samples)}条 "
+            f"  [DEBUG][FlowChart-cache] 缓存单专家={len(flowchart_cache_samples)}条 "
             f"(w1>=0.85高置信度)"
         )
     # per-expert-pair ROUGE-L
@@ -1695,15 +1695,15 @@ def _detect_template_from_prompt(prompt_str: str) -> str:
     从 prompt 字符串推断所使用的模板类型。
 
     判断依据：
-    - UML 模板：含有 UML 用例图特有字段（"actors" + "use_cases"），且有 UML 标识词
-    - 图像模板：含有 JSON "description" 字段但无 UML 特征字段
+    - FlowChart 模板：含有 FlowChart 用例图特有字段（"actors" + "use_cases"），且有 FlowChart 标识词
+    - 图像模板：含有 JSON "description" 字段但无 FlowChart 特征字段
     - 文本模板：无结构化 JSON 输入（默认回退）
 
     Returns:
-        str: 'uml' | 'image' | 'text'
+        str: 'flowchart' | 'image' | 'text'
     """
     if '"actors"' in prompt_str and '"use_cases"' in prompt_str:
-        return 'uml'
+        return 'flowchart'
     if '"description"' in prompt_str and '"actors"' not in prompt_str:
         return 'image'
     return 'text'
@@ -1712,10 +1712,10 @@ def _detect_template_from_prompt(prompt_str: str) -> str:
 _ENSEMBLE_BATCH_SIZE = 12  # RTX 4090 24 GB: batch=12 → KV Cache 约 2.5 GB，仍远低于预算
 # 说明：4090 24GB = 基础模型4bit ~10GB + 2专家KV Cache(B=12, seq≈1024) ~3GB → 峰值约13GB，安全
 
-# UML参与组专用批大小：UML输入平均1063 tokens，max_length=2048时KV Cache约为普通组的4倍，
+# FlowChart参与组专用批大小：FlowChart输入平均1063 tokens，max_length=2048时KV Cache约为普通组的4倍，
 # batch=12会导致峰值约21GB（OOM），缩至6可将峰值降到约14GB，在安全边界内。
-# 非UML组继续使用 _ENSEMBLE_BATCH_SIZE=12，不影响推理速度。
-_UML_BATCH_SIZE = 6
+# 非FlowChart组继续使用 _ENSEMBLE_BATCH_SIZE=12，不影响推理速度。
+_FLOWCHART_BATCH_SIZE = 6
 
 
 def _logit_ensemble_generate_batched(
@@ -1732,8 +1732,8 @@ def _logit_ensemble_generate_batched(
       - 每个 decode 步：两次 (B, 1) forward（而非 B×2 次 (1, 1) forward）
 
     批大小选择：
-      - UML参与组使用 _UML_BATCH_SIZE=6，避免 max_length=2048 时 OOM
-      - 非UML组使用 _ENSEMBLE_BATCH_SIZE=12，保持推理效率
+      - FlowChart参与组使用 _FLOWCHART_BATCH_SIZE=6，避免 max_length=2048 时 OOM
+      - 非FlowChart组使用 _ENSEMBLE_BATCH_SIZE=12，保持推理效率
 
     OOM fallback: 某批次显存溢出时，自动降级为逐条 _logit_ensemble_generate。
 
@@ -1746,10 +1746,10 @@ def _logit_ensemble_generate_batched(
     """
     import torch
 
-    # 按专家类型自动选择批大小：UML参与组使用小批避免OOM
-    _is_uml_group = (expert1 == 'uml' or expert2 == 'uml')
+    # 按专家类型自动选择批大小：FlowChart参与组使用小批避免OOM
+    _is_flowchart_group = (expert1 == 'flowchart' or expert2 == 'flowchart')
     if batch_size is None:
-        batch_size = _UML_BATCH_SIZE if _is_uml_group else _ENSEMBLE_BATCH_SIZE
+        batch_size = _FLOWCHART_BATCH_SIZE if _is_flowchart_group else _ENSEMBLE_BATCH_SIZE
 
     all_preds = [''] * len(group_items)
 
@@ -1797,11 +1797,11 @@ def _process_minibatch(
     """
     批量 prefill + 批量 decode（B×1 token/step × 2 experts）
 
-    UML 参与组参数（v11修复）：
-        T_uml=1.0（保留实体名词高置信度预测），
-        双向OOD修正（_TEMPLATE_OOD_FACTORS['uml']=0.05，non-UML专家贡献降至~1%），
+    FlowChart 参与组参数（v11修复）：
+        T_flowchart=1.0（保留实体名词高置信度预测），
+        双向OOD修正（_TEMPLATE_OOD_FACTORS['flowchart']=0.05，non-FlowChart专家贡献降至~1%），
         max_new_tokens=450，soft_limit=70%（315 tokens），eos_boost_rate=0.08。
-    非UML组：T=1.0，soft_limit=50%，eos_boost_rate=0.15（不变）。
+    非FlowChart组：T=1.0，soft_limit=50%，eos_boost_rate=0.15（不变）。
     v15 PoE + confidence-adaptive weighting + 温度缩放 + EOS 长度惩罚。
     """
     import torch
@@ -1811,26 +1811,26 @@ def _process_minibatch(
     DONE_CHECK_INTERVAL = 16   # 每 16 步做一次 GPU-CPU sync 检查 done.all()
 
     # ── 专家温度缩放 ─────────────────────────────────────────────────────────
-    # T_uml=1.0：保留UML专家在实体名词token（actor名、use case名）上的概率峰值。
-    # 实验发现：T=1.5会将置信度0.9的正确预测降至约0.75，而general专家在UML模板下
+    # T_flowchart=1.0：保留FlowChart专家在实体名词token（actor名、use case名）上的概率峰值。
+    # 实验发现：T=1.5会将置信度0.9的正确预测降至约0.75，而general专家在FlowChart模板下
     # 完全OOD（均匀分布），混合后会污染实体名预测，导致ROUGE-L下降约0.08。
-    # T=1.0保持UML专家的准确性，再通过 _UML_OOD_FACTOR 降低non-UML专家贡献来隔离干扰。
+    # T=1.0保持FlowChart专家的准确性，再通过 _FLOWCHART_OOD_FACTOR 降低non-FlowChart专家贡献来隔离干扰。
     # text/image 保持 T=1.0（无需变更，效果已稳定）
-    _EXPERT_TEMPERATURE = {'text': 1.0, 'image': 1.0, 'uml': 1.0, 'general': 1.0}
+    _EXPERT_TEMPERATURE = {'text': 1.0, 'image': 1.0, 'flowchart': 1.0, 'general': 1.0}
     T1 = _EXPERT_TEMPERATURE.get(expert1, 1.0)
     T2 = _EXPERT_TEMPERATURE.get(expert2, 1.0)
 
-    # ── UML 参与组专项参数 ───────────────────────────────────────────────────
-    # max_new_tokens=450：UML指令参考输出含完整actor/use_case枚举，长样本可达200+ tokens，
-    # 320 tokens在EOS boost施加后实际可用约260 tokens，对长UML样本仍存在截断风险。
-    # 提升至450可覆盖99%分位的UML输出长度。
-    # soft_limit=70%（315 tokens）：给UML完整输出充足的无惩罚生成空间，
+    # ── FlowChart 参与组专项参数 ───────────────────────────────────────────────────
+    # max_new_tokens=450：FlowChart指令参考输出含完整actor/use_case枚举，长样本可达200+ tokens，
+    # 320 tokens在EOS boost施加后实际可用约260 tokens，对长FlowChart样本仍存在截断风险。
+    # 提升至450可覆盖99%分位的FlowChart输出长度。
+    # soft_limit=70%（315 tokens）：给FlowChart完整输出充足的无惩罚生成空间，
     # 仅在315 tokens后才施加温和收束，避免提前截断正常的枚举内容。
     # eos_boost_rate=0.08：更温和的收束，每步仅增加0.08，在450 tokens时约boost=10.8，
     # 足以阻止异常超长输出，同时不干扰200-300 tokens内的正常生成。
-    _is_uml_involved = (expert1 == 'uml' or expert2 == 'uml')
-    _DOMAIN_MAX_TOKENS = {'text': 200, 'image': 200, 'uml': 450, 'general': 200}
-    if _is_uml_involved:
+    _is_flowchart_involved = (expert1 == 'flowchart' or expert2 == 'flowchart')
+    _DOMAIN_MAX_TOKENS = {'text': 200, 'image': 200, 'flowchart': 450, 'general': 200}
+    if _is_flowchart_involved:
         max_new_tokens = 450
         _SOFT_LIMIT = int(max_new_tokens * 0.70)   # 315 tokens
         _EOS_BOOST_RATE = 0.08  # 温和收束，不提前截断正常枚举
@@ -1861,20 +1861,20 @@ def _process_minibatch(
     # 核心思路：当样本模板类型（由 data_type 决定）与某个专家的训练域不匹配时，
     # 该专家处于OOD状态，其logit近似均匀分布会稀释domain expert的准确预测信号。
     #
-    # v11修复：将原来仅处理 expert1=uml 的单向逻辑泛化为双向对称机制。
-    # 原bug：general+uml 组（expert1=general, expert2=uml）在UML模板下，
+    # v11修复：将原来仅处理 expert1=flowchart 的单向逻辑泛化为双向对称机制。
+    # 原bug：general+flowchart 组（expert1=general, expert2=flowchart）在FlowChart模板下，
     #   general专家占73%权重且完全OOD，但未做任何修正，ROUGE-L仅0.5011。
-    #   同理 image+uml 组也未修正。
+    #   同理 image+flowchart 组也未修正。
     #
     # 修正策略（按域配置OOD因子，保留加权融合创新点）：
-    #   UML模板 → non-UML专家贡献压至OOD因子（复杂JSON结构，OOD噪声最强）
+    #   FlowChart模板 → non-FlowChart专家贡献压至OOD因子（复杂JSON结构，OOD噪声最强）
     #   Image模板 → non-Image专家适度降权（JSON描述较简单，OOD影响温和）
     #   Text模板 → 仅对general-lead特殊情况做轻微修正（general训练时text占比最大）
     #
     # 注意：general专家虽训练时包含所有域数据，但使用通用模板格式，
     # 面对domain-specific模板时仍存在格式OOD问题，因此也需降权。
     _TEMPLATE_OOD_FACTORS = {
-        'uml': 0.05,     # non-UML专家在UML模板下贡献降至~1%（UML JSON结构复杂，OOD噪声极强）
+        'flowchart': 0.05,     # non-FlowChart专家在FlowChart模板下贡献降至~1%（FlowChart JSON结构复杂，OOD噪声极强）
         'image': 0.4,    # non-Image专家在Image模板下适度降权（JSON描述结构较简单）
     }
     _GENERAL_LEAD_FACTOR = 0.7   # general 专家在文本模板下领导时的权重缩减系数（保持兼容）
@@ -1883,7 +1883,7 @@ def _process_minibatch(
     for j, (_, prompt_str_j, _, _) in enumerate(batch_items):
         tpl_type = _detect_template_from_prompt(prompt_str_j)
 
-        # 通用OOD修正：UML/Image模板的双向对称处理
+        # 通用OOD修正：FlowChart/Image模板的双向对称处理
         ood_factor = _TEMPLATE_OOD_FACTORS.get(tpl_type)
         if ood_factor is not None:
             e1_matches = (expert1 == tpl_type)
@@ -1923,24 +1923,24 @@ def _process_minibatch(
         f"    [minibatch] B={B}, expert1={expert1}(T={T1}), expert2={expert2}(T={T2}), "
         f"max_new_tokens={max_new_tokens}, soft_limit={_SOFT_LIMIT}, "
         f"eos_boost_rate={_EOS_BOOST_RATE}"
-        + (f" [UML增强: max={max_new_tokens},sl={_SOFT_LIMIT},rate={_EOS_BOOST_RATE}]"
-           if _is_uml_involved else "")
+        + (f" [FlowChart增强: max={max_new_tokens},sl={_SOFT_LIMIT},rate={_EOS_BOOST_RATE}]"
+           if _is_flowchart_involved else "")
     )
 
     # ── Left-padding tokenize，与 KV Cache decode 兼容 ──────────────────────
     # 必须 left-pad：right-pad 时 KV Cache 最后一个有效位置对每条样本不同，
     # 导致 decode 第一个 token 的 position id 错位。
     #
-    # 修复：按专家类型动态决定 max_length，解决 UML prompt 被硬截断到 512 tokens 的根本问题。
+    # 修复：按专家类型动态决定 max_length，解决 FlowChart prompt 被硬截断到 512 tokens 的根本问题。
     # 数据集长度统计：
     #   text  平均 351 tokens（95%分位 551），512 已足够
     #   image 平均 533 tokens（95%分位 622），768 覆盖绝大多数
-    #   uml   平均 1063 tokens（99%分位 1807），需要 2048
-    # UML JSON 被截断到 512 时，结构残缺（括号未闭合）、专家无法理解输入，
-    # 导致 format_ok 仅 8%、ROUGE-L 仅 0.19，是 UML 加权输出质量差的根本原因。
+    #   flowchart   平均 1063 tokens（99%分位 1807），需要 2048
+    # FlowChart JSON 被截断到 512 时，结构残缺（括号未闭合）、专家无法理解输入，
+    # 导致 format_ok 仅 8%、ROUGE-L 仅 0.19，是 FlowChart 加权输出质量差的根本原因。
     # 显存估算（4090 24GB）：4bit 基础模型 ~6GB + GQA(8头) + B=12 + seq=2048
     #   → KV Cache ~7.6GB，峰值约 13.6GB，安全。
-    _EXPERT_MAX_LENGTH = {'text': 512, 'image': 768, 'uml': 2048, 'general': 768}
+    _EXPERT_MAX_LENGTH = {'text': 512, 'image': 768, 'flowchart': 2048, 'general': 768}
     tokenize_max_length = max(
         _EXPERT_MAX_LENGTH.get(expert1, 768),
         _EXPERT_MAX_LENGTH.get(expert2, 768),
@@ -2155,7 +2155,7 @@ def _process_minibatch(
                     })
 
         # ── EOS 长度惩罚：超过 soft_limit 后逐步提升 EOS 概率 ────────────
-        # 防止 UML 专家的长输出偏好通过融合泄露，导致生成过长
+        # 防止 FlowChart 专家的长输出偏好通过融合泄露，导致生成过长
         current_step = decode_step + 1  # +1 因为 prefill 已产出第一个 token
         if current_step > _SOFT_LIMIT and eos_id is not None:
             boost = _EOS_BOOST_RATE * (current_step - _SOFT_LIMIT)
@@ -2223,19 +2223,19 @@ def _logit_ensemble_generate(model_with_adapters, tokenizer,
                               prompt_str, expert1, expert2, w1, w2, args):
     """
     单条双专家 PoE confidence-adaptive 加权混合（OOM 回退路径）
-    v15: 与 _process_minibatch 使用相同的 confidence-adaptive PoE + 双向对称OOD修正 + UML增强参数。
+    v15: 与 _process_minibatch 使用相同的 confidence-adaptive PoE + 双向对称OOD修正 + FlowChart增强参数。
     """
     import torch
     import torch.nn.functional as F
 
     # 与 _process_minibatch 保持一致的温度和长度参数
-    _EXPERT_TEMPERATURE = {'text': 1.0, 'image': 1.0, 'uml': 1.0, 'general': 1.0}
+    _EXPERT_TEMPERATURE = {'text': 1.0, 'image': 1.0, 'flowchart': 1.0, 'general': 1.0}
     T1 = _EXPERT_TEMPERATURE.get(expert1, 1.0)
     T2 = _EXPERT_TEMPERATURE.get(expert2, 1.0)
 
-    _is_uml_involved = (expert1 == 'uml' or expert2 == 'uml')
-    _DOMAIN_MAX_TOKENS = {'text': 200, 'image': 200, 'uml': 450, 'general': 200}
-    if _is_uml_involved:
+    _is_flowchart_involved = (expert1 == 'flowchart' or expert2 == 'flowchart')
+    _DOMAIN_MAX_TOKENS = {'text': 200, 'image': 200, 'flowchart': 450, 'general': 200}
+    if _is_flowchart_involved:
         max_new_tokens = 450
         _SOFT_LIMIT = int(max_new_tokens * 0.70)   # 315 tokens，与 _process_minibatch 一致
         _EOS_BOOST_RATE = 0.08  # 温和收束，与 _process_minibatch 一致
@@ -2256,7 +2256,7 @@ def _logit_ensemble_generate(model_with_adapters, tokenizer,
 
     # ── 通用模板-专家不匹配权重修正（与 _process_minibatch 保持一致的双向对称机制）─
     _TEMPLATE_OOD_FACTORS = {
-        'uml': 0.05,     # non-UML专家在UML模板下贡献降至~1%
+        'flowchart': 0.05,     # non-FlowChart专家在FlowChart模板下贡献降至~1%
         'image': 0.4,    # non-Image专家在Image模板下适度降权
     }
     _GENERAL_LEAD_FACTOR = 0.7
@@ -2277,7 +2277,7 @@ def _logit_ensemble_generate(model_with_adapters, tokenizer,
 
     # 核心修复：直接使用调用方传入的 prompt_str，不再调用 GeneralInstructionTemplate
     # 同步修复：按专家类型动态设置 max_length，与 _process_minibatch 保持一致
-    _EXPERT_MAX_LENGTH = {'text': 512, 'image': 768, 'uml': 2048, 'general': 768}
+    _EXPERT_MAX_LENGTH = {'text': 512, 'image': 768, 'flowchart': 2048, 'general': 768}
     tokenize_max_length = max(
         _EXPERT_MAX_LENGTH.get(expert1, 768),
         _EXPERT_MAX_LENGTH.get(expert2, 768),
@@ -2497,7 +2497,7 @@ def _load_all_expert_caches_for_general():
 
     注意：text 专家在 general 域的缓存来源于 exp3_moe3_general_via_text
     （与 _rebuild_general_labels 保持一致），而非 exp9_oracle。
-    image/uml 专家来自 exp9_oracle，general 专家来自 lora_moe。
+    image/flowchart 专家来自 exp9_oracle，general 专家来自 lora_moe。
     """
     caches = {}
     for expert in ALL_TYPES:
@@ -2635,7 +2635,7 @@ def _plot_router_training(phase1_results):
 
 def _plot_confusion_matrix(phase1_results):
     cm = np.array(phase1_results.get('confusion_matrix', np.eye(4)))
-    labels = ['text', 'image', 'uml', 'general']
+    labels = ['text', 'image', 'flowchart', 'general']
 
     fig, ax = plt.subplots(figsize=(8, 6))
     # 归一化
@@ -2915,7 +2915,7 @@ def _plot_summary_table(exp9_strategies, soft_rougeL, router_rougeL, ensemble_ro
     fig, ax = plt.subplots(figsize=(16, 6))
     ax.axis('off')
 
-    headers = ['Strategy', 'Text', 'Image', 'UML', 'General', 'Average', 'Router Acc', 'Gap↓']
+    headers = ['Strategy', 'Text', 'Image', 'FlowChart', 'General', 'Average', 'Router Acc', 'Gap↓']
 
     def per_d(strategy_name, domain):
         return exp9_strategies.get(strategy_name, {}).get('per_domain', {}).get(domain, 0)
@@ -2929,19 +2929,19 @@ def _plot_summary_table(exp9_strategies, soft_rougeL, router_rougeL, ensemble_ro
     rows = [
         ['Worst Routing',
          f"{per_d('Worst Routing','text'):.4f}", f"{per_d('Worst Routing','image'):.4f}",
-         f"{per_d('Worst Routing','uml'):.4f}", f"{per_d('Worst Routing','general'):.4f}",
+         f"{per_d('Worst Routing','flowchart'):.4f}", f"{per_d('Worst Routing','general'):.4f}",
          f"{exp9_strategies.get('Worst Routing',{}).get('average',0):.4f}", '—', '—'],
         ['Random Routing',
          f"{per_d('Random Routing','text'):.4f}", f"{per_d('Random Routing','image'):.4f}",
-         f"{per_d('Random Routing','uml'):.4f}", f"{per_d('Random Routing','general'):.4f}",
+         f"{per_d('Random Routing','flowchart'):.4f}", f"{per_d('Random Routing','general'):.4f}",
          f"{exp9_strategies.get('Random Routing',{}).get('average',0):.4f}", '—', '—'],
         ['General-Only',
          f"{per_d('General-Only','text'):.4f}", f"{per_d('General-Only','image'):.4f}",
-         f"{per_d('General-Only','uml'):.4f}", f"{per_d('General-Only','general'):.4f}",
+         f"{per_d('General-Only','flowchart'):.4f}", f"{per_d('General-Only','general'):.4f}",
          f"{exp9_strategies.get('General-Only',{}).get('average',0):.4f}", '—', '0%'],
         ['Hard Routing (baseline)',
          f"{per_d('Hard Routing','text'):.4f}", f"{per_d('Hard Routing','image'):.4f}",
-         f"{per_d('Hard Routing','uml'):.4f}", f"{per_d('Hard Routing','general'):.4f}",
+         f"{per_d('Hard Routing','flowchart'):.4f}", f"{per_d('Hard Routing','general'):.4f}",
          f"{hard_avg:.4f}", '—', '0%'],
         ['Soft Routing (Exp9, a=0.3)',
          '—', '—', '—', f"{soft_rougeL:.4f}" if soft_rougeL else '—',
@@ -2957,7 +2957,7 @@ def _plot_summary_table(exp9_strategies, soft_rougeL, router_rougeL, ensemble_ro
          f"{(ensemble_rougeL - per_d('Hard Routing','general'))/(per_d('Oracle Routing','general')-per_d('Hard Routing','general'))*100:.1f}%" if ensemble_rougeL else '—'],
         ['Oracle Routing',
          f"{per_d('Oracle Routing','text'):.4f}", f"{per_d('Oracle Routing','image'):.4f}",
-         f"{per_d('Oracle Routing','uml'):.4f}", f"{per_d('Oracle Routing','general'):.4f}",
+         f"{per_d('Oracle Routing','flowchart'):.4f}", f"{per_d('Oracle Routing','general'):.4f}",
          f"{oracle_avg:.4f}", '—', '100%'],
     ]
 

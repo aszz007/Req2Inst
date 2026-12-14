@@ -43,7 +43,7 @@ Thumbs.db
 /logs/
 /chrome_user_data/
 /chrome_user_data_repair/
-/chrome_user_data_uml_repair/
+/chrome_user_data_flowchart_repair/
 
 # Model and checkpoint files
 *.safetensors

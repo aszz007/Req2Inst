@@ -3,9 +3,9 @@ Unified Recognition Script for Inference
 推理阶段的统一识别脚本
 
 功能:
-  - 识别inputs/目录中的原始图像和UML图
+  - 识别inputs/目录中的原始图像和FlowChart
   - 支持单文件或批量处理
-  - 自动判断图像类型（普通图像/UML图）
+  - 自动判断图像类型（普通图像/FlowChart）
   - 输出JSON格式的识别结果到outputs/recognition_results/
 
 环境要求: instruction_generator (统一Conda环境，transformers==4.57.0)
@@ -16,7 +16,7 @@ Unified Recognition Script for Inference
   python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image
 
   # 批量识别目录
-  python scripts/inference/recognize_inputs.py --input path/to/dir --type uml
+  python scripts/inference/recognize_inputs.py --input path/to/dir --type flowchart
 
   # 指定视觉模型版本
   python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image --version qwen2.5
@@ -68,8 +68,8 @@ def parse_args():
         '--type',
         type=str,
         required=True,
-        choices=['image', 'uml'],
-        help='Recognition type: image or uml'
+        choices=['image', 'flowchart'],
+        help='Recognition type: image or flowchart'
     )
 
     parser.add_argument(
@@ -92,7 +92,7 @@ def recognize_single_file(
 
     Args:
         file_path: Path to image file
-        rec_type: Recognition type ('image' or 'uml')
+        rec_type: Recognition type ('image' or 'flowchart')
         version: Model version
 
     Returns:
@@ -113,8 +113,8 @@ def recognize_single_file(
     try:
         if rec_type == 'image':
             result = model.recognize_image(str(file_path))
-        else:  # uml
-            result = model.recognize_uml(str(file_path))
+        else:  # flowchart
+            result = model.recognize_flowchart(str(file_path))
 
         # Add metadata
         result['file_path'] = str(file_path)
@@ -189,8 +189,8 @@ def recognize_directory(
         try:
             if rec_type == 'image':
                 result = model.recognize_image(str(image_path))
-            else:  # uml
-                result = model.recognize_uml(str(image_path))
+            else:  # flowchart
+                result = model.recognize_flowchart(str(image_path))
 
             # Add metadata
             result['file_path'] = str(image_path)
@@ -205,7 +205,7 @@ def recognize_directory(
             if rec_type == 'image':
                 if result.get('recognition_status') == 'success':
                     success_count += 1
-            else:  # uml
+            else:  # flowchart
                 if result.get('success', False):
                     success_count += 1
 

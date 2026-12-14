@@ -2,7 +2,7 @@
 LoRA训练器 - LoRA-MoE方法的训练实现
 
 功能：
-  - 支持四种专家类型（text, image, uml, general）
+  - 支持四种专家类型（text, image, flowchart, general）
   - 4bit量化训练
   - LoRA微调配置
   - 自动选择target_modules
@@ -53,7 +53,7 @@ class LoRATrainer(BaseTrainer):
         初始化LoRA训练器
 
         Args:
-            expert_type: 专家类型（'text', 'image', 'uml', 'general'）
+            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则从配置获取）
             use_4bit: 是否使用4bit量化训练
@@ -102,7 +102,7 @@ class LoRATrainer(BaseTrainer):
         保守配置以避免OOM（基于实际训练OOM分析优化）：
         - Image (原batch=8出现OOM): batch=2, grad_accum=64
         - Text (提供更多显存余量): batch=2, grad_accum=64
-        - UML (长序列JSON输入): batch=1, grad_accum=128
+        - FlowChart (长序列JSON输入): batch=1, grad_accum=128
         - General (最长序列): batch=1, grad_accum=128
 
         保持有效batch=128以保证训练稳定性
@@ -117,8 +117,8 @@ class LoRATrainer(BaseTrainer):
             if self.expert_type in ['image', 'text']:
                 # Image/Text使用保守配置，避免OOM
                 return 2, 64
-            elif self.expert_type in ['uml', 'general']:
-                # UML/General使用最保守配置（序列长，JSON重复多）
+            elif self.expert_type in ['flowchart', 'general']:
+                # FlowChart/General使用最保守配置（序列长，JSON重复多）
                 return 1, 128
             else:
                 return 1, 128

@@ -2,7 +2,7 @@
 Full Fine-tuning训练器 - 高rank LoRA配置（Full Fine-tuning对比基线）
 
 功能：
-  - 支持四种专家类型（text, image, uml, general）
+  - 支持四种专家类型（text, image, flowchart, general）
   - 使用rank=16的高质量LoRA作为Full Fine-tuning对比基线
   - 可选4bit量化训练
   - 仅覆盖attention层（节省显存）
@@ -69,7 +69,7 @@ class FullFineTuningTrainer(BaseTrainer):
         初始化Full Fine-tuning训练器
 
         Args:
-            expert_type: 专家类型（'text', 'image', 'uml', 'general'）
+            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/full_finetuning/{expert_type}_expert/）
             use_4bit: 是否使用4bit量化训练
@@ -125,7 +125,7 @@ class FullFineTuningTrainer(BaseTrainer):
 
         极保守配置以避免OOM（Full Fine-tuning显存占用最高）：
         - Image (数据最短，但需保守): batch=2, grad_accum=64
-        - Text/UML/General (统一保守配置): batch=1, grad_accum=128
+        - Text/FlowChart/General (统一保守配置): batch=1, grad_accum=128
 
         保持有效batch=128以保证训练稳定性
 
@@ -137,8 +137,8 @@ class FullFineTuningTrainer(BaseTrainer):
             if self.expert_type == 'image':
                 # Image数据最短（~500 tokens），可用稍大batch
                 return 2, 64
-            elif self.expert_type in ['text', 'uml', 'general']:
-                # Text/UML/General使用最保守配置
+            elif self.expert_type in ['text', 'flowchart', 'general']:
+                # Text/FlowChart/General使用最保守配置
                 return 1, 128
             else:
                 # 默认最保守配置

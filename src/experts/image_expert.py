@@ -24,7 +24,7 @@ from typing import Optional, Union
 from src.experts.base_expert import BaseExpert
 from models.prompt_templates.image_template import ImageInstructionTemplate
 from models.prompt_templates.text_template import TextInstructionTemplate
-from models.prompt_templates.uml_template import UMLInstructionTemplate
+from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 from config.settings import get_path_config, get_inference_config
 from src.utils.logger import get_logger
 
@@ -38,7 +38,7 @@ def _build_prompt_for_domain(input_data):
 
     检测规则（按优先级）：
       - json解析失败的字符串 → text → TextInstructionTemplate
-      - JSON含 actors + use_cases → uml → UMLInstructionTemplate
+      - JSON含 actors + use_cases → flowchart → FlowChartInstructionTemplate
       - JSON含 description + details(objects或scene) → image → ImageInstructionTemplate
       - 其他JSON → text → TextInstructionTemplate
 
@@ -46,7 +46,7 @@ def _build_prompt_for_domain(input_data):
     与原有逻辑行为一致。
 
     Returns:
-        tuple(str, str): (构建的prompt, 检测到的领域类型 'text'/'image'/'uml')
+        tuple(str, str): (构建的prompt, 检测到的领域类型 'text'/'image'/'flowchart')
     """
     if isinstance(input_data, dict):
         data = input_data
@@ -61,8 +61,8 @@ def _build_prompt_for_domain(input_data):
         return TextInstructionTemplate.build_prompt(str(input_data)), 'text'
 
     if isinstance(data, dict):
-        if 'actors' in data and 'use_cases' in data:
-            return UMLInstructionTemplate.build_prompt(input_data), 'uml'
+        if ('actors' in data and 'use_cases' in data) or ('nodes' in data and 'edges' in data):
+            return FlowChartInstructionTemplate.build_prompt(input_data), 'flowchart'
         details = data.get('details', {})
         if 'description' in data and ('objects' in details or 'scene' in details):
             return ImageInstructionTemplate.build_prompt(input_data), 'image'

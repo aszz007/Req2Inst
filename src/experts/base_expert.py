@@ -32,7 +32,7 @@ class BaseExpert(ABC):
     """
     专家基类 - 定义所有专家的统一接口
 
-    所有专家(Text, Image, UML, General)都应继承此类
+    所有专家(Text, Image, FlowChart, General)都应继承此类
     """
 
     # 类变量：共享的基础模型
@@ -148,7 +148,7 @@ class BaseExpert(ABC):
         生成指令的核心方法(子类必须实现)
 
         Args:
-            input_data: 输入数据(文本/图像描述/UML JSON等)
+            input_data: 输入数据(文本/图像描述/FlowChart JSON等)
 
         Returns:
             str: 生成的众包指令

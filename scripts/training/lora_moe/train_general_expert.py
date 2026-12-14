@@ -1,9 +1,9 @@
 """
 通用专家训练脚本
-功能：训练General Expert，作为兜底专家处理各类需求（text + image + uml）
+功能：训练General Expert，作为兜底专家处理各类需求（text + image + flowchart）
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B（默认）
-数据集：text_dataset + image_dataset + uml_dataset
+数据集：text_dataset + image_dataset + flowchart_dataset
 输出：checkpoints/lora_moe/general_expert/
 
 使用方法：
@@ -60,11 +60,11 @@ def print_config(use_4bit: bool, use_rtx4090_opt: bool):
     print("训练配置信息:")
     print("-" * 80)
     print(f"专家类型: General Expert（兜底专家）")
-    print(f"数据集: text + image + uml_dataset")
+    print(f"数据集: text + image + flowchart_dataset")
     print(f"基础模型: {path_cfg.QWEN_7B_CHAT_PATH}")
     print(f"输出目录: checkpoints/lora_moe/general_expert/")
     print()
-    print(f"数据来源: 文本（全部）+ 图像（全部）+ UML（1500条）")
+    print(f"数据来源: 文本（全部）+ 图像（全部）+ FlowChart（1500条）")
     print()
     print(f"LoRA配置:")
     print(f"  - Rank: {lora_cfg.rank}")
@@ -206,9 +206,9 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据来源: text + image + uml")
+    print(f"  - 数据来源: text + image + flowchart")
     print()
-    print(f"注意：通用专家使用文本（全部）+ 图像（全部）+ UML（1500条）")
+    print(f"注意：通用专家使用文本（全部）+ 图像（全部）+ FlowChart（1500条）")
     print()
 
     # 开始训练

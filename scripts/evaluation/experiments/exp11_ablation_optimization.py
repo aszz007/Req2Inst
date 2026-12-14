@@ -68,8 +68,8 @@ FEATURE_CACHE_DIR = CACHE_DIR / 'exp10_router_features'
 EXP11_FEATURE_DIR = CACHE_DIR / 'exp11_router_features'
 EXP11_CACHE_DIR = CACHE_DIR / 'exp11_ablation'
 
-ALL_TYPES = ['text', 'image', 'uml', 'general']
-SPECIALIZED_TYPES = ['text', 'image', 'uml']
+ALL_TYPES = ['text', 'image', 'flowchart', 'general']
+SPECIALIZED_TYPES = ['text', 'image', 'flowchart']
 
 # ─────────────────────────────────────────────
 # 消融配置定义
@@ -176,9 +176,9 @@ def _build_prompt_for_sample(sample: dict) -> tuple:
     except (ImportError, AttributeError):
         pass
     try:
-        if data_type == 'uml':
-            from models.prompt_templates.uml_template import UMLInstructionTemplate
-            return UMLInstructionTemplate.build_prompt(input_text), 'uml_template'
+        if data_type == 'flowchart':
+            from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
+            return FlowChartInstructionTemplate.build_prompt(input_text), 'flowchart_template'
     except (ImportError, AttributeError):
         pass
     from models.prompt_templates.general_template import GeneralInstructionTemplate
@@ -187,7 +187,7 @@ def _build_prompt_for_sample(sample: dict) -> tuple:
 
 def _detect_datatype(sample: dict) -> str:
     dt = sample.get('data_type') or sample.get('type') or sample.get('domain')
-    if dt in ('text', 'image', 'uml', 'general'):
+    if dt in ('text', 'image', 'flowchart', 'general'):
         return dt
     inp = str(sample.get('input', ''))
     if inp.strip().startswith('{') or inp.strip().startswith('['):
@@ -197,7 +197,7 @@ def _detect_datatype(sample: dict) -> str:
 
 def _detect_template_from_prompt(prompt_str: str) -> str:
     if '"actors"' in prompt_str and '"use_cases"' in prompt_str:
-        return 'uml'
+        return 'flowchart'
     if '"description"' in prompt_str and '"actors"' not in prompt_str:
         return 'image'
     return 'text'
@@ -433,7 +433,7 @@ def _run_ablation_ensemble(
     force_equal = ablation_config.get('force_equal_weights', False)
 
     # OOD修正参数
-    _TEMPLATE_OOD_FACTORS = {} if disable_ood else {'uml': 0.05, 'image': 0.4}
+    _TEMPLATE_OOD_FACTORS = {} if disable_ood else {'flowchart': 0.05, 'image': 0.4}
     _GENERAL_LEAD_FACTOR = 1.0 if disable_ood else 0.7
     _POST_OOD_CACHE_THRESHOLD = 0.95
 
@@ -580,7 +580,7 @@ def run_phase2(args):
 
     # 加载训练/验证数据（与exp10 Phase 1相同的划分方式）
     from src.training.data_loader import (
-        TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+        TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
     )
 
     # 加载特征缓存
@@ -740,10 +740,10 @@ def _eval_router(router, val_X, val_y, label=''):
     acc = float(accuracy_score(val_y, y_pred))
     report = classification_report(
         val_y, y_pred,
-        target_names=['text', 'image', 'uml', 'general'],
+        target_names=['text', 'image', 'flowchart', 'general'],
         output_dict=True, zero_division=0
     )
-    per_class = {name: report[name]['f1-score'] for name in ['text', 'image', 'uml', 'general']}
+    per_class = {name: report[name]['f1-score'] for name in ['text', 'image', 'flowchart', 'general']}
     return {'macro_f1': macro_f1, 'accuracy': acc, 'per_class': per_class}
 
 
@@ -842,7 +842,7 @@ def _calibrate_router(router, val_X, val_y):
             best_offsets[cls_idx] = best_local
 
     router.calibration_offsets = best_offsets
-    logger.info(f"  校准偏置: {dict(zip(['text','image','uml','general'], best_offsets.round(2)))}")
+    logger.info(f"  校准偏置: {dict(zip(['text','image','flowchart','general'], best_offsets.round(2)))}")
     logger.info(f"  校准后macro_f1: {best_f1:.4f}")
 
 
@@ -1140,7 +1140,7 @@ def _plot_confusion_compare(router_results):
     # 收集有per_class数据的配置
     configs = []
     config_names = []
-    class_names = ['text', 'image', 'uml', 'general']
+    class_names = ['text', 'image', 'flowchart', 'general']
     data_matrix = []
 
     for k in ['B0', 'B2', 'B3', 'B4']:

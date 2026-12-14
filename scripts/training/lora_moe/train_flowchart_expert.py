@@ -1,18 +1,18 @@
 """
-UML专家训练脚本
-功能：训练UML Expert，将UML用例图描述转换为业务逻辑实现指令
+FlowChart专家训练脚本
+功能：训练FlowChart Expert，将FlowChart描述转换为业务逻辑实现指令
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B（默认）
-数据集：uml_dataset.csv（1500条数据）
-输出：checkpoints/lora_moe/uml_expert/
+数据集：flowchart_dataset.csv（1500条数据）
+输出：checkpoints/lora_moe/flowchart_expert/
 
 使用方法：
   # 方法1: 通过环境管理脚本运行（推荐）
-  python scripts/run_with_env.py --env text --script scripts/training/train_uml_expert.py
+  python scripts/run_with_env.py --env text --script scripts/training/lora_moe/train_flowchart_expert.py
 
   # 方法2: 直接在instruction_generator环境中运行
   conda activate instruction_generator
-  python scripts/training/train_uml_expert.py
+  python scripts/training/lora_moe/train_flowchart_expert.py
 
 作者：Training System
 日期：2025-02-15
@@ -31,13 +31,13 @@ from src.training.lora_trainer import LoRATrainer
 from config.settings import get_path_config, get_training_config, get_lora_config
 from src.utils.logger import get_logger
 
-logger = get_logger('training.train_uml_expert')
+logger = get_logger('training.train_flowchart_expert')
 
 
 def print_header():
     """打印训练开始的标题"""
     print("=" * 80)
-    print(" " * 30 + "UML专家训练 (UML Expert Training)")
+    print(" " * 30 + "FlowChart专家训练 (FlowChart Expert Training)")
     print("=" * 80)
     print()
 
@@ -50,10 +50,10 @@ def print_config(use_4bit: bool, use_rtx4090: bool):
 
     print("训练配置信息:")
     print("-" * 80)
-    print(f"专家类型: UML Expert")
-    print(f"数据集: uml_dataset.csv（1500条数据）")
+    print(f"专家类型: FlowChart Expert")
+    print(f"数据集: flowchart_dataset.csv（1500条数据）")
     print(f"基础模型: {path_cfg.QWEN_7B_CHAT_PATH}")
-    print(f"输出目录: checkpoints/lora_moe/uml_expert/")
+    print(f"输出目录: checkpoints/lora_moe/flowchart_expert/")
     print()
 
     print(f"LoRA配置:")
@@ -102,7 +102,7 @@ def validate_environment():
 
         print(f"Transformers版本: {tf_version}")
 
-        # UML Expert应该使用transformers 4.57.0（统一环境）
+        # FlowChart Expert应该使用transformers 4.57.0（统一环境）
         try:
             v_parts = tf_version.split('.')
             major, minor = int(v_parts[0]), int(v_parts[1])
@@ -165,7 +165,7 @@ def detect_rtx4090() -> bool:
 def main():
     """主训练流程"""
     # 解析命令行参数
-    parser = argparse.ArgumentParser(description='训练UML专家')
+    parser = argparse.ArgumentParser(description='训练FlowChart专家')
     parser.add_argument('--use_4bit', action='store_true', default=True,
                         help='使用4bit量化训练（默认：True）')
     parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
@@ -193,10 +193,10 @@ def main():
         return 1
 
     # 创建训练器（会自动打印实际配置）
-    logger.info(f"创建UML专家训练器...")
+    logger.info(f"创建FlowChart专家训练器...")
     try:
         trainer = LoRATrainer(
-            expert_type='uml',
+            expert_type='flowchart',
             use_4bit=args.use_4bit,
             use_rtx4090_optimization=use_rtx4090_opt
         )
@@ -223,7 +223,7 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据集: uml_dataset.csv（1500条）")
+    print(f"  - 数据集: flowchart_dataset.csv（1500条）")
     print()
     print("注意：1500条数据使用标准80:10:10划分策略")
     print()
@@ -245,7 +245,7 @@ def main():
         print()
 
         path_cfg = get_path_config()
-        output_path = path_cfg.PROJECT_ROOT / 'checkpoints' / 'lora_moe' / 'uml_expert'
+        output_path = path_cfg.PROJECT_ROOT / 'checkpoints' / 'lora_moe' / 'flowchart_expert'
         print(f"LoRA权重已保存至: {output_path}")
         print(f"检查点目录: {output_path / 'training_checkpoints'}")
         print()

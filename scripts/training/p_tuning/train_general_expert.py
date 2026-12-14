@@ -5,7 +5,7 @@ P-Tuning v2 General Expert训练脚本
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B
 方法：P-Tuning v2（前缀微调）
-数据集：text + image + uml混合数据集
+数据集：text + image + flowchart混合数据集
 输出：checkpoints/p_tuning/general_expert/
 
 对比实验说明：
@@ -89,7 +89,7 @@ def main():
     print(f"  - Virtual Tokens: {ptuning_cfg.num_virtual_tokens}")
     print(f"  - Encoder Hidden Size: {ptuning_cfg.encoder_hidden_size}")
     print(f"  - Prefix Projection: {ptuning_cfg.prefix_projection}")
-    print("数据来源: text + image + uml（混合数据集）")
+    print("数据来源: text + image + flowchart（混合数据集）")
     print("=" * 80)
     print()
 
@@ -122,7 +122,7 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据来源: text + image + uml")
+    print(f"  - 数据来源: text + image + flowchart")
     print()
 
     # 开始训练

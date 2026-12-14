@@ -78,7 +78,7 @@ class InstructionGenerator:
             input_data: 输入数据
                 - str: 文本需求
                 - dict: 必须包含'type'和'content'字段
-                  - type: 'text', 'image', 'uml', 'general'
+                  - type: 'text', 'image', 'flowchart', 'general'
                   - content: 实际内容
             output_format: 输出格式
                 - 'text': 纯文本指令

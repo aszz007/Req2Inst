@@ -1,18 +1,18 @@
 """
-Prompt Tuning UML专家训练脚本
+Prompt Tuning FlowChart专家训练脚本
 
-功能：使用Prompt Tuning方法训练UML Expert，将UML用例图描述转换为业务逻辑实现指令
+功能：使用Prompt Tuning方法训练FlowChart Expert，将FlowChart描述转换为业务逻辑实现指令
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B（默认）
 方法：Prompt Tuning（soft prompts / virtual tokens）
-数据集：uml_dataset.csv（1500条数据）
-输出：checkpoints/prompt_tuning/uml_expert/
+数据集：flowchart_dataset.csv（1500条数据）
+输出：checkpoints/prompt_tuning/flowchart_expert/
 
 对比实验说明：
   Prompt Tuning vs LoRA：验证不同参数高效微调方法的效果
 
 使用方法：
-  python scripts/run_with_env.py --env text --script scripts/training/prompt_tuning/train_uml_expert.py
+  python scripts/run_with_env.py --env text --script scripts/training/prompt_tuning/train_flowchart_expert.py
 
 作者：Training System
 日期：2025-02-15
@@ -28,7 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.training.prompt_tuning_trainer import PromptTuningTrainer
 from src.utils.logger import get_logger
 
-logger = get_logger('training.prompt_tuning.uml_expert')
+logger = get_logger('training.prompt_tuning.flowchart_expert')
 
 
 def detect_rtx4090() -> bool:
@@ -44,7 +44,7 @@ def detect_rtx4090() -> bool:
 
 def print_header():
     print("=" * 80)
-    print(" " * 17 + "Prompt Tuning UML专家训练 (UML Expert Training)")
+    print(" " * 17 + "Prompt Tuning FlowChart专家训练 (FlowChart Expert Training)")
     print("=" * 80)
     print()
 
@@ -89,7 +89,7 @@ def validate_environment() -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='使用Prompt Tuning训练UML专家')
+    parser = argparse.ArgumentParser(description='使用Prompt Tuning训练FlowChart专家')
     parser.add_argument('--use_4bit', action='store_true', default=True,
                         help='使用4bit量化训练（默认：True）')
     parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
@@ -113,10 +113,10 @@ def main():
         logger.error("环境验证失败，请检查依赖库")
         return 1
 
-    logger.info("创建Prompt Tuning UML专家训练器...")
+    logger.info("创建Prompt Tuning FlowChart专家训练器...")
     try:
         trainer = PromptTuningTrainer(
-            expert_type='uml',
+            expert_type='flowchart',
             use_4bit=args.use_4bit,
             use_rtx4090_optimization=use_rtx4090_opt
         )
@@ -142,7 +142,7 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据集: uml_dataset.csv（1500条）")
+    print(f"  - 数据集: flowchart_dataset.csv（1500条）")
     print()
     print("注意：1500条数据使用标准80:10:10划分策略")
     print()

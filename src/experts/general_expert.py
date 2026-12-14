@@ -1,17 +1,17 @@
 """
 通用专家 - 混合多模态数据训练的兜底专家
 功能:
-  - 处理文本/图像/UML混合输入
+  - 处理文本/图像/FlowChart混合输入
   - 生成三段式众包指令
   - 作为其他专家的兜底方案
 
 环境要求: instruction_generator
 模型: Qwen3-8B（默认）
-训练数据: dataset/ (text + image + uml混合)
+训练数据: dataset/ (text + image + flowchart混合)
 
 说明:
   - 基于Qwen3-8B训练
-  - 混合数据: text(全部) + image(全部) + UML(全部)
+  - 混合数据: text(全部) + image(全部) + FlowChart(全部)
 
 作者: Expert System
 日期: 2025-02-13
@@ -25,7 +25,7 @@ from src.experts.base_expert import BaseExpert
 from models.prompt_templates.general_template import GeneralInstructionTemplate
 from models.prompt_templates.text_template import TextInstructionTemplate
 from models.prompt_templates.image_template import ImageInstructionTemplate
-from models.prompt_templates.uml_template import UMLInstructionTemplate
+from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 from config.settings import get_path_config, get_inference_config
 from src.utils.logger import get_logger
 
@@ -44,8 +44,8 @@ def _build_prompt_for_domain(input_data):
         return TextInstructionTemplate.build_prompt(str(input_data)), 'text'
 
     if isinstance(data, dict):
-        if 'actors' in data and 'use_cases' in data:
-            return UMLInstructionTemplate.build_prompt(input_data), 'uml'
+        if ('actors' in data and 'use_cases' in data) or ('nodes' in data and 'edges' in data):
+            return FlowChartInstructionTemplate.build_prompt(input_data), 'flowchart'
         details = data.get('details', {})
         if isinstance(details, dict) and ('objects' in details or 'scene' in details):
             return ImageInstructionTemplate.build_prompt(input_data), 'image'
@@ -104,7 +104,7 @@ class GeneralExpert(BaseExpert):
         Args:
             input_data: 输入数据,支持:
                 - str: 文本需求或JSON字符串
-                - dict: 图像描述字典或UML结构字典
+                - dict: 图像描述字典或FlowChart结构字典
             sample_index: 样本索引（用于控制日志输出）
 
         Returns:
@@ -262,12 +262,12 @@ class GeneralExpert(BaseExpert):
             input_data: 输入数据
 
         Returns:
-            str: 'text', 'image', 'uml' 或 'unknown'
+            str: 'text', 'image', 'flowchart' 或 'unknown'
         """
         if isinstance(input_data, dict):
-            # 检查是否包含UML特征
-            if 'actors' in input_data and 'use_cases' in input_data:
-                return 'uml'
+            # 检查是否包含FlowChart特征
+            if ('actors' in input_data and 'use_cases' in input_data) or ('nodes' in input_data and 'edges' in input_data):
+                return 'flowchart'
             # 检查是否包含图像描述特征
             elif 'description' in input_data or 'details' in input_data:
                 return 'image'

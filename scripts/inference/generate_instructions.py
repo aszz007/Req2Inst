@@ -4,8 +4,8 @@ Automated Instruction Generation Script
 
 功能:
   - 扫描inputs/目录下的所有输入文件
-  - 自动识别文件类型（文本/图像/UML）
-  - 对于原始图像/UML：自动调用识别脚本生成JSON描述
+  - 自动识别文件类型（文本/图像/FlowChart）
+  - 对于原始图像/FlowChart：自动调用识别脚本生成JSON描述
   - 对于文本/JSON：直接读取
   - 使用MoE系统生成众包指令
   - 保存结果到outputs/generated_instructions/
@@ -91,7 +91,7 @@ Examples:
         type=str,
         default='qwen3',
         choices=['qwen2.5', 'qwen3'],
-        help='Vision model version for image/UML recognition (default: qwen3, uses Qwen3-VL-8B)'
+        help='Vision model version for image/FlowChart recognition (default: qwen3, uses Qwen3-VL-8B)'
     )
 
     parser.add_argument(
@@ -122,13 +122,13 @@ def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
             - 'text': .txt files
             - 'json': .json files (already recognized)
             - 'image': image files (.jpg, .png, etc.)
-            - 'uml': UML diagram files (in uml/ subdirectory)
+            - 'flowchart': FlowChart files (in flowchart/ subdirectory)
     """
     categorized = {
         'text': [],
         'json': [],
         'image': [],
-        'uml': []
+        'flowchart': []
     }
 
     # Text files
@@ -137,7 +137,7 @@ def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
         categorized['text'] = list(text_dir.glob('*.txt'))
 
     # JSON files (already recognized)
-    for subdir in ['text', 'image', 'uml']:
+    for subdir in ['text', 'image', 'flowchart']:
         json_dir = input_dir / subdir
         if json_dir.exists():
             categorized['json'].extend(json_dir.glob('*.json'))
@@ -151,14 +151,14 @@ def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
             categorized['image'].extend(image_dir.glob(f'*{ext.upper()}'))
         categorized['image'] = list(set(categorized['image']))  # Remove duplicates
 
-    # UML files
-    uml_dir = input_dir / 'uml'
-    if uml_dir.exists():
+    # FlowChart files
+    flowchart_dir = input_dir / 'flowchart'
+    if flowchart_dir.exists():
         image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif']
         for ext in image_extensions:
-            categorized['uml'].extend(uml_dir.glob(f'*{ext}'))
-            categorized['uml'].extend(uml_dir.glob(f'*{ext.upper()}'))
-        categorized['uml'] = list(set(categorized['uml']))
+            categorized['flowchart'].extend(flowchart_dir.glob(f'*{ext}'))
+            categorized['flowchart'].extend(flowchart_dir.glob(f'*{ext.upper()}'))
+        categorized['flowchart'] = list(set(categorized['flowchart']))
 
     return categorized
 
@@ -173,7 +173,7 @@ def recognize_images(
 
     Args:
         image_files: List of image file paths
-        rec_type: Recognition type ('image' or 'uml')
+        rec_type: Recognition type ('image' or 'flowchart')
         vision_version: Vision model version
 
     Returns:
@@ -273,23 +273,34 @@ def load_json_input(file_path: Path) -> Dict:
 
     # Determine type based on file location or content
     parent_dir = file_path.parent.name
-    if parent_dir == 'image':
+    payload = data.get("Description") or data.get("description") or data
+    parsed = payload
+    if isinstance(payload, str):
+        try:
+            parsed = json.loads(payload)
+        except json.JSONDecodeError:
+            parsed = None
+
+    def is_flowchart(obj):
+        return isinstance(obj, dict) and (
+            "actors" in obj or "use_cases" in obj or {"nodes", "edges"} <= obj.keys()
+        )
+
+    if parent_dir == "image":
+        input_type = "image"
+        content = data.get("Description", "")
+    elif (parent_dir == "flowchart" or data.get("recognition_type") == "flowchart"
+          or is_flowchart(data) or is_flowchart(parsed)):
+        input_type = "flowchart"
+        content = data if is_flowchart(data) else payload
+        if not isinstance(content, str):
+            content = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+    elif 'Description' in data:
         input_type = 'image'
-        content = data.get('Description', '')
-    elif parent_dir == 'uml':
-        input_type = 'uml'
-        content = data.get('Description', '')
+        content = data['Description']
     else:
-        # Try to infer from content
-        if 'actors' in str(data) or 'use_cases' in str(data):
-            input_type = 'uml'
-            content = data.get('Description', '')
-        elif 'Description' in data:
-            input_type = 'image'
-            content = data.get('Description', '')
-        else:
-            input_type = 'general'
-            content = json.dumps(data)
+        input_type = 'general'
+        content = json.dumps(data)
 
     return {
         'type': input_type,
@@ -305,7 +316,7 @@ def load_recognition_results(json_file: Path, rec_type: str) -> List[Dict]:
 
     Args:
         json_file: Path to recognition results JSON
-        rec_type: Recognition type ('image' or 'uml')
+        rec_type: Recognition type ('image' or 'flowchart')
 
     Returns:
         list: List of formatted input data
@@ -322,7 +333,7 @@ def load_recognition_results(json_file: Path, rec_type: str) -> List[Dict]:
         # Check if recognition was successful
         if rec_type == 'image':
             success = result.get('recognition_status') == 'success'
-        else:  # uml
+        else:  # flowchart
             success = result.get('success', False)
 
         if not success:
@@ -372,7 +383,7 @@ def main():
         logger.info("Creating directory structure...")
         (input_dir / 'text').mkdir(parents=True, exist_ok=True)
         (input_dir / 'image').mkdir(parents=True, exist_ok=True)
-        (input_dir / 'uml').mkdir(parents=True, exist_ok=True)
+        (input_dir / 'flowchart').mkdir(parents=True, exist_ok=True)
         logger.info(f"Please place your input files in: {input_dir}")
         return
 
@@ -391,7 +402,7 @@ def main():
         logger.info(f"Please place files in subdirectories under: {input_dir}")
         logger.info("  - text/: .txt files (text requirements)")
         logger.info("  - image/: .jpg/.png files (images to annotate)")
-        logger.info("  - uml/: .jpg/.png files (UML diagrams)")
+        logger.info("  - flowchart/: .jpg/.png files (FlowCharts)")
         return
 
     # Prepare inputs
@@ -422,20 +433,20 @@ def main():
         else:
             logger.error("Image recognition failed")
 
-    # 4. Recognize and load UML files
-    if categorized_files['uml'] and not args.no_recognition:
-        logger.info(f"\nRecognizing {len(categorized_files['uml'])} UML files...")
+    # 4. Recognize and load FlowChart files
+    if categorized_files['flowchart'] and not args.no_recognition:
+        logger.info(f"\nRecognizing {len(categorized_files['flowchart'])} FlowChart files...")
         json_file = recognize_images(
-            categorized_files['uml'],
-            'uml',
+            categorized_files['flowchart'],
+            'flowchart',
             args.vision_version
         )
         if json_file and json_file.exists():
-            recognized_inputs = load_recognition_results(json_file, 'uml')
+            recognized_inputs = load_recognition_results(json_file, 'flowchart')
             all_inputs.extend(recognized_inputs)
-            logger.info(f"Loaded {len(recognized_inputs)} recognized UML diagrams")
+            logger.info(f"Loaded {len(recognized_inputs)} recognized FlowCharts")
         else:
-            logger.error("UML recognition failed")
+            logger.error("FlowChart recognition failed")
 
     if not all_inputs:
         logger.error("No valid inputs to process!")

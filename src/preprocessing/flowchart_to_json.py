@@ -1,6 +1,6 @@
 """
-UML转JSON处理函数
-提供可复用的UML处理接口
+FlowChart转JSON处理函数
+提供可复用的FlowChart处理接口
 作者：Preprocessing System
 日期：2025-01-26
 """
@@ -12,53 +12,53 @@ import time
 from models.vision_model import VisionModel
 from src.utils.logger import get_logger
 
-logger = get_logger('preprocessing.uml_to_json')
+logger = get_logger('preprocessing.flowchart_to_json')
 
 # 全局模型实例
 _vision_model = None
 
 
 def get_vision_model() -> VisionModel:
-    """获取视觉模型单例（UML识别使用Qwen3-VL-8B）"""
+    """获取视觉模型单例（FlowChart识别使用Qwen3-VL-8B）"""
     global _vision_model
     if _vision_model is None:
-        logger.info("初始化视觉模型（Qwen3-VL-8B for UML recognition）...")
+        logger.info("初始化视觉模型（Qwen3-VL-8B for FlowChart recognition）...")
         _vision_model = VisionModel(version='qwen3')
     return _vision_model
 
 
-def convert_uml_to_json(
-    uml_path: str,
+def convert_flowchart_to_json(
+    flowchart_path: str,
     save_path: Optional[str] = None,
     max_retries: int = 2
 ) -> Dict:
     """
-    将UML图转换为JSON描述
+    将FlowChart转换为JSON描述
 
     Args:
-        uml_path: UML图路径
+        flowchart_path: FlowChart路径
         save_path: 保存路径（可选）
         max_retries: 最大重试次数
 
     Returns:
-        dict: 包含description字段的JSON（UML数据集格式）
+        dict: 包含description字段的JSON（FlowChart数据集格式）
 
     Example:
-        >>> result = convert_uml_to_json("path/to/uml.jpg")
+        >>> result = convert_flowchart_to_json("path/to/flowchart.jpg")
         >>> print(result['description'])  # JSON字符串
     """
-    logger.info(f"处理UML图: {Path(uml_path).name}")
+    logger.info(f"处理FlowChart: {Path(flowchart_path).name}")
 
     try:
         start_time = time.time()
 
         # 获取模型并识别
         model = get_vision_model()
-        result = model.recognize_uml(uml_path, max_retries=max_retries)
+        result = model.recognize_flowchart(flowchart_path, max_retries=max_retries)
 
         processing_time = round(time.time() - start_time, 2)
 
-        # 构建返回结果（匹配UML数据集格式）
+        # 构建返回结果（匹配FlowChart数据集格式）
         if result.get('success', False):
             output_data = {
                 "description": result['description'],  # 纯JSON字符串
@@ -82,7 +82,7 @@ def convert_uml_to_json(
         return output_data
 
     except Exception as e:
-        logger.error(f"UML处理失败: {e}")
+        logger.error(f"FlowChart处理失败: {e}")
         return {
             "description": "",
             "recognition_status": "failed",
@@ -90,16 +90,16 @@ def convert_uml_to_json(
         }
 
 
-def batch_convert_umls(
-    uml_paths: list,
+def batch_convert_flowcharts(
+    flowchart_paths: list,
     output_dir: Optional[str] = None,
     progress_callback: Optional[callable] = None
 ) -> Dict:
     """
-    批量转换UML图（简化版，供脚本调用）
+    批量转换FlowChart（简化版，供脚本调用）
 
     Args:
-        uml_paths: UML图路径列表
+        flowchart_paths: FlowChart路径列表
         output_dir: 输出目录（可选）
         progress_callback: 进度回调函数
 
@@ -110,10 +110,10 @@ def batch_convert_umls(
     success = 0
     failed = 0
 
-    for idx, uml_path in enumerate(uml_paths, 1):
-        result = convert_uml_to_json(
-            uml_path,
-            save_path=f"{output_dir}/{Path(uml_path).stem}.json" if output_dir else None
+    for idx, flowchart_path in enumerate(flowchart_paths, 1):
+        result = convert_flowchart_to_json(
+            flowchart_path,
+            save_path=f"{output_dir}/{Path(flowchart_path).stem}.json" if output_dir else None
         )
 
         if result['recognition_status'] == 'success':
@@ -124,11 +124,11 @@ def batch_convert_umls(
         results.append(result)
 
         if progress_callback:
-            progress_callback(idx, len(uml_paths), result)
+            progress_callback(idx, len(flowchart_paths), result)
 
     return {
         'success': success,
         'failed': failed,
-        'total': len(uml_paths),
+        'total': len(flowchart_paths),
         'results': results
     }

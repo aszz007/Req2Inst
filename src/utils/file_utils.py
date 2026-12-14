@@ -335,7 +335,7 @@ def load_lora_weights(expert_name: str) -> Optional[Path]:
     加载LoRA权重路径
 
     Args:
-        expert_name: 专家名称 ('text', 'image', 'uml', 'general')
+        expert_name: 专家名称 ('text', 'image', 'flowchart', 'general')
 
     Returns:
         Path: LoRA权重目录路径，如果不存在返回None

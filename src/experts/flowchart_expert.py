@@ -1,16 +1,16 @@
 """
-UML专家 - 将UML用例图JSON转换为业务逻辑实现指令
+FlowChart专家 - 将FlowChart JSON转换为业务逻辑实现指令
 功能:
-  - 处理UML用例图JSON数据
+  - 处理FlowChart JSON数据
   - 生成三段式业务逻辑实现众包指令
 
 环境要求: instruction_generator
 模型: Qwen3-8B（默认）
-训练数据: dataset/uml/uml_dataset.csv
+训练数据: dataset/flowchart/flowchart_dataset.csv
 
 说明:
   - 基于Qwen3-8B训练
-  - 使用Qwen3-VL识别的UML数据集
+  - 使用Qwen3-VL识别的FlowChart数据集
 
 作者: Expert System
 日期: 2025-02-13
@@ -21,13 +21,13 @@ from pathlib import Path
 from typing import Optional, Union
 
 from src.experts.base_expert import BaseExpert
-from models.prompt_templates.uml_template import UMLInstructionTemplate
+from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 from models.prompt_templates.text_template import TextInstructionTemplate
 from models.prompt_templates.image_template import ImageInstructionTemplate
 from config.settings import get_path_config, get_inference_config
 from src.utils.logger import get_logger
 
-logger = get_logger('experts.uml')
+logger = get_logger('experts.flowchart')
 
 
 
@@ -37,15 +37,15 @@ def _build_prompt_for_domain(input_data):
 
     检测规则（按优先级）：
       - json解析失败的字符串 → text → TextInstructionTemplate
-      - JSON含 actors + use_cases → uml → UMLInstructionTemplate
+      - JSON含 actors + use_cases → flowchart → FlowChartInstructionTemplate
       - JSON含 description + details(objects或scene) → image → ImageInstructionTemplate
       - 其他JSON → text → TextInstructionTemplate
 
-    正常领域推理场景（uml专家收到UML JSON）同样会路由到UMLInstructionTemplate，
+    正常领域推理场景（flowchart专家收到FlowChart JSON）同样会路由到FlowChartInstructionTemplate，
     与原有逻辑行为一致。
 
     Returns:
-        tuple(str, str): (构建的prompt, 检测到的领域类型 'text'/'image'/'uml')
+        tuple(str, str): (构建的prompt, 检测到的领域类型 'text'/'image'/'flowchart')
     """
     if isinstance(input_data, dict):
         data = input_data
@@ -60,8 +60,8 @@ def _build_prompt_for_domain(input_data):
         return TextInstructionTemplate.build_prompt(str(input_data)), 'text'
 
     if isinstance(data, dict):
-        if 'actors' in data and 'use_cases' in data:
-            return UMLInstructionTemplate.build_prompt(input_data), 'uml'
+        if ('actors' in data and 'use_cases' in data) or ('nodes' in data and 'edges' in data):
+            return FlowChartInstructionTemplate.build_prompt(input_data), 'flowchart'
         details = data.get('details', {})
         if 'description' in data and ('objects' in details or 'scene' in details):
             return ImageInstructionTemplate.build_prompt(input_data), 'image'
@@ -69,14 +69,14 @@ def _build_prompt_for_domain(input_data):
     return TextInstructionTemplate.build_prompt(text_fallback), 'text'
 
 
-class UMLExpert(BaseExpert):
-    """UML专家 - UML用例图JSON转业务逻辑实现指令"""
+class FlowChartExpert(BaseExpert):
+    """FlowChart专家 - FlowChart JSON转业务逻辑实现指令"""
 
     def __init__(self,
                  lora_path: Optional[str] = None,
                  use_4bit: bool = True):
         """
-        初始化UML专家
+        初始化FlowChart专家
 
         Args:
             lora_path: LoRA权重路径(None则使用默认配置)
@@ -84,8 +84,8 @@ class UMLExpert(BaseExpert):
         """
         path_cfg = get_path_config()
 
-        # UML专家固定名称
-        expert_name = 'uml_expert'
+        # FlowChart专家固定名称
+        expert_name = 'flowchart_expert'
 
         # 如果没有提供lora_path,使用配置中的路径
         if lora_path is None:
@@ -112,14 +112,14 @@ class UMLExpert(BaseExpert):
             use_4bit=use_4bit
         )
 
-        logger.info("UML专家初始化完成")
+        logger.info("FlowChart专家初始化完成")
 
     def generate_instruction(self, input_data: Union[str, dict], sample_index: int = None) -> str:
         """
-        生成UML业务逻辑实现指令
+        生成FlowChart业务逻辑实现指令
 
         Args:
-            input_data: UML用例图数据,支持:
+            input_data: FlowChart数据,支持:
                 - dict: 包含actors, use_cases, relationships字段的字典
                 - str: JSON字符串
             sample_index: 样本索引（用于控制日志输出）
@@ -139,7 +139,7 @@ class UMLExpert(BaseExpert):
 
             if show_debug:
                 logger.info("=" * 80)
-                logger.info("[UML Expert 调试] 接收到的原始输入数据:")
+                logger.info("[FlowChart Expert 调试] 接收到的原始输入数据:")
                 logger.info("-" * 80)
                 logger.info(f"数据类型: {type(input_data).__name__}")
 
@@ -161,19 +161,19 @@ class UMLExpert(BaseExpert):
 
             # 构建prompt（跨域评估时自动检测输入类型并使用对应模板）
             prompt, detected_domain = _build_prompt_for_domain(input_data)
-            if detected_domain == 'uml':
-                uml_data = json.loads(input_data) if isinstance(input_data, str) else input_data
+            if detected_domain == 'flowchart':
+                flowchart_data = json.loads(input_data) if isinstance(input_data, str) else input_data
                 if show_debug:
-                    elements = UMLInstructionTemplate.extract_key_elements(uml_data)
+                    elements = FlowChartInstructionTemplate.extract_key_elements(flowchart_data)
                     logger.debug(
                         f"生成指令 - Actors: {elements['actors']}, Use Cases: {len(elements['use_cases'])}个"
                     )
             else:
-                # 跨域评估场景：输入非UML数据，使用与输入类型匹配的模板
+                # 跨域评估场景：输入非FlowChart数据，使用与输入类型匹配的模板
                 logger.warning(
                     f"输入数据检测为{detected_domain}类型，使用对应模板（跨域评估场景）"
                 )
-                uml_data = {}
+                flowchart_data = {}
 
             # 调用模型生成
             infer_cfg = get_inference_config()
@@ -214,10 +214,10 @@ class UMLExpert(BaseExpert):
 
     def batch_generate_instruction(self, input_data_list: list, batch_size: int = 8) -> list:
         """
-        批量生成UML业务逻辑实现指令（提高GPU利用率）
+        批量生成FlowChart业务逻辑实现指令（提高GPU利用率）
 
         Args:
-            input_data_list: UML用例图数据列表
+            input_data_list: FlowChart数据列表
             batch_size: 批处理大小（默认8，适合RTX 4090 24GB）
 
         Returns:
@@ -240,12 +240,12 @@ class UMLExpert(BaseExpert):
 
             for idx, data in enumerate(input_data_list):
                 _prompt, _domain = _build_prompt_for_domain(data)
-                if _domain == 'uml':
+                if _domain == 'flowchart':
                     parsed_data_list[idx] = (
                         json.loads(data) if isinstance(data, str) else data
                     )
                 else:
-                    # 跨域评估场景：输入非UML数据，使用与输入类型匹配的模板
+                    # 跨域评估场景：输入非FlowChart数据，使用与输入类型匹配的模板
                     if idx < 3:
                         logger.warning(
                             f"样本{idx}输入检测为{_domain}类型，使用对应模板（跨域评估场景）"
@@ -304,7 +304,7 @@ class UMLExpert(BaseExpert):
 
     def validate_output(self, instruction: str) -> bool:
         """
-        验证输出格式是否符合UML业务逻辑三段式要求
+        验证输出格式是否符合FlowChart业务逻辑三段式要求
 
         Args:
             instruction: 生成的指令
@@ -316,7 +316,7 @@ class UMLExpert(BaseExpert):
             logger.debug("指令内容过短")
             return False
 
-        result = UMLInstructionTemplate.validate_instruction(instruction)
+        result = FlowChartInstructionTemplate.validate_instruction(instruction)
 
         if not result['is_valid']:
             logger.debug(f"格式验证失败: {result['errors']}")
@@ -329,12 +329,12 @@ class UMLExpert(BaseExpert):
 
         return True
 
-    def _fallback_generation(self, uml_data: dict) -> str:
+    def _fallback_generation(self, flowchart_data: dict) -> str:
         """
-        回退方案: 生成基础格式的UML业务逻辑指令
+        回退方案: 生成基础格式的FlowChart业务逻辑指令
 
         Args:
-            uml_data: UML用例图数据
+            flowchart_data: FlowChart数据
 
         Returns:
             str: 基础格式的指令

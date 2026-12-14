@@ -119,7 +119,7 @@ class SoftRouter:
     """
 
     # 专家名称列表（固定顺序）
-    EXPERT_NAMES = ['text_expert', 'image_expert', 'uml_expert', 'general_expert']
+    EXPERT_NAMES = ['text_expert', 'image_expert', 'flowchart_expert', 'general_expert']
 
     def __init__(
         self,
@@ -296,10 +296,10 @@ def build_type_aware_weights(
     策略：
     - general(text源) -> text_expert * alpha + general_expert * (1-alpha)
     - general(image源) -> image_expert * alpha + general_expert * (1-alpha)
-    - general(uml源) -> uml_expert * alpha + general_expert * (1-alpha)
+    - general(flowchart源) -> flowchart_expert * alpha + general_expert * (1-alpha)
 
     Args:
-        data_type: 样本来源类型（"text" / "image" / "uml"）
+        data_type: 样本来源类型（"text" / "image" / "flowchart"）
         alpha: specialized专家的权重
 
     Returns:
@@ -308,7 +308,7 @@ def build_type_aware_weights(
     type_to_expert = {
         'text': 'text_expert',
         'image': 'image_expert',
-        'uml': 'uml_expert',
+        'flowchart': 'flowchart_expert',
     }
 
     specialized_expert = type_to_expert.get(data_type)

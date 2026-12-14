@@ -1,5 +1,5 @@
 """
-UML用例图数据集构建脚本 - 从图片和JSON识别结果构建CSV数据集
+FlowChart数据集构建脚本 - 从图片和JSON识别结果构建CSV数据集
 功能：
 1. 遍历图片目录获取所有图片名（去除扩展名）
 2. 读取JSON文件构建 图片名 -> 识别信息 映射
@@ -7,9 +7,10 @@ UML用例图数据集构建脚本 - 从图片和JSON识别结果构建CSV数据�
 4. 生成CSV：Header | Description | Example
 5. 处理图片和JSON不匹配的情况，不终止程序
 6. 单独记录错误日志和处理统计
-7. Description列只保留UML描述内容（actors, use_cases, system_boundary, relationships, overall_description）
+7. Description列只保留FlowChart描述内容（FlowChart fields）
 """
 
+import argparse
 import json
 import csv
 from pathlib import Path
@@ -47,13 +48,11 @@ class DatasetBuilder:
             raise FileNotFoundError(f"图片文件夹不存在: {image_folder}")
 
         image_names = set()
-
-        for ext in self.image_extensions:
-            # 处理小写和大写扩展名
-            for file_path in image_folder.glob(f"*{ext}"):
-                image_names.add(file_path.stem)
-            for file_path in image_folder.glob(f"*{ext.upper()}"):
-                image_names.add(file_path.stem)
+        for path in image_folder.rglob("*"):
+            if path.is_file() and path.suffix.lower() in self.image_extensions:
+                if path.stem in image_names:
+                    raise ValueError(f"Ambiguous image stem: {path.stem}")
+                image_names.add(path.stem)
 
         self.stats['total_images'] = len(image_names)
         return image_names
@@ -77,6 +76,8 @@ class DatasetBuilder:
         # 构建映射：图片名（不带扩展名）-> 识别信息
         json_mapping = {}
 
+        if isinstance(results, dict):
+            results = [results]
         for entry in results:
             image_name = entry.get('image_name', '')
             if not image_name:
@@ -92,6 +93,9 @@ class DatasetBuilder:
 
             # 检查识别是否成功（支持两种格式）
             recognition_status = entry.get('recognition_status', '')
+            if "success" not in entry and not recognition_status and (
+                    "nodes" in entry or "use_cases" in entry):
+                entry = dict(entry, success=True)
             success_flag = entry.get('success', False)
 
             # 识别失败的判断：recognition_status不是'success' 且 success不是True
@@ -152,8 +156,8 @@ class DatasetBuilder:
 
     def prepare_json_string(self, recognition_info: Dict) -> str:
         """
-        准备用于CSV的JSON字符串（移除元数据，保留UML识别内容）
-        只保留: actors, use_cases, system_boundary, relationships, overall_description
+        准备用于CSV的JSON字符串（移除元数据，保留FlowChart识别内容）
+        只保留: FlowChart fields
         移除: image_path, image_name, success, recognition_status, timestamp
 
         Args:
@@ -168,6 +172,8 @@ class DatasetBuilder:
 
         # 识别成功的判断：recognition_status是'success' 或 success是True
         is_success = (recognition_status == 'success' or success_flag)
+        if "success" not in recognition_info and not recognition_status:
+            is_success = "nodes" in recognition_info or "use_cases" in recognition_info
 
         if not is_success:
             # 识别失败，返回错误信息
@@ -179,30 +185,29 @@ class DatasetBuilder:
 
         # 识别成功，获取description字段内容
         try:
-            description_data = recognition_info.get('description', {})
+            description_data = recognition_info.get('description', recognition_info)
 
             # 判断description是字符串还是字典
             if isinstance(description_data, str):
                 # 如果是字符串，需要解析为字典
-                uml_content = json.loads(description_data)
+                flowchart_content = json.loads(description_data)
             elif isinstance(description_data, dict):
                 # 如果已经是字典，直接使用
-                uml_content = description_data
+                flowchart_content = description_data
             else:
                 # 其他类型，使用空字典
-                uml_content = {}
+                flowchart_content = {}
 
-            # 创建只包含UML识别内容的干净副本
-            clean_info = {
-                'actors': uml_content.get('actors', []),
-                'use_cases': uml_content.get('use_cases', []),
-                'system_boundary': uml_content.get('system_boundary', {}),
-                'relationships': uml_content.get('relationships', []),
-                'overall_description': uml_content.get('overall_description', '')
-            }
-
-            # 转换为紧凑的JSON字符串
-            return json.dumps(clean_info, ensure_ascii=False)
+            # 创建只包含FlowChart识别内容的干净副本
+            keys = ("system_boundary", "actors", "use_cases", "relationships",
+                    "nodes", "edges", "overall_description")
+            if "title" in flowchart_content and "system_boundary" not in flowchart_content:
+                title = flowchart_content["title"]
+                flowchart_content = dict(flowchart_content, system_boundary={"name": title, "is_present": bool(title)})
+            clean_info = {key: flowchart_content[key] for key in keys if key in flowchart_content}
+            if not clean_info:
+                raise ValueError("Missing FlowChart data")
+            return json.dumps(clean_info, ensure_ascii=False, separators=(",", ":"))
 
         except json.JSONDecodeError as e:
             # JSON解析失败，返回错误信息
@@ -241,7 +246,7 @@ class DatasetBuilder:
             str: 输出CSV文件路径
         """
         print("="*80)
-        print(" "*25 + "UML数据集构建器")
+        print(" "*25 + "FlowChart数据集构建器")
         print("="*80)
 
         # 转换为Path对象
@@ -277,7 +282,7 @@ class DatasetBuilder:
 
         if output_csv is None:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_csv = f"uml_dataset_{timestamp}.csv"
+            output_csv = f"flowchart_dataset_{timestamp}.csv"
 
         output_csv = Path(output_csv)
 
@@ -297,7 +302,7 @@ class DatasetBuilder:
 
                 # 准备行数据
                 header = image_name  # 图片名（去掉扩展名）
-                description = self.prepare_json_string(recognition_info)  # 只保留UML内容的JSON
+                description = self.prepare_json_string(recognition_info)  # 只保留FlowChart内容的JSON
                 instruction = ""  # 空白，待后续填充
 
                 rows.append({
@@ -365,64 +370,18 @@ class DatasetBuilder:
 
 
 def main():
-    """主函数 - 构建UML数据集"""
-
-    # ==================== 配置区域 ====================
-    # 请根据实际情况修改以下路径
-
-    # 图片文件夹路径（与uml_web_recognizer.py中的IMAGE_FOLDER相同）
-    IMAGE_FOLDER = r"D:\MyPyProject\crowdsourcing_instruction_generator\data\raw\uml\plant_uml_all"
-
-    # JSON识别结果文件（由 uml_web_recognizer.py 生成）
-    JSON_FILE = r"/outputs/recognition_results/uml/uml_recognition_qwen3_20260210_052354_fixed.json"
-
-    # 输出CSV文件路径
-    OUTPUT_CSV = r"D:\MyPyProject\crowdsourcing_instruction_generator\outputs\recognition_results\uml\uml_interim_plant_v2.csv"
-
-    # 错误日志文件路径（可选）
-    ERROR_LOG = "uml_dataset_errors.json"
-
-    # 是否在CSV中包含识别失败的记录（True/False）
-    INCLUDE_FAILED = True
-
-    # ==================== 配置区域结束 ====================
-
-    print("="*80)
-    print(" "*20 + "UML用例图数据集构建工具")
-    print("="*80)
-    print(f"用途: 将图片 + JSON结果转换为CSV数据集")
-    print(f"输出格式: Header | Description | Instruction")
-    print(f"Description内容: 仅包含UML识别信息（actors, use_cases, etc.）")
-    print(f"已过滤字段: image_path, image_name, success, timestamp")
-    print("="*80 + "\n")
-
-    try:
-        # 创建构建器
-        builder = DatasetBuilder()
-
-        # 构建数据集
-        output_path = builder.build_csv_dataset(
-            image_folder=IMAGE_FOLDER,
-            json_file=JSON_FILE,
-            output_csv=OUTPUT_CSV,
-            error_log=ERROR_LOG,
-            include_failed=INCLUDE_FAILED
-        )
-
-        print(f"✓ 数据集构建完成！")
-        print(f"✓ 输出文件: {output_path}")
-        print(f"\n后续步骤:")
-        print(f"1. 查看错误日志以检查任何问题")
-        print(f"2. 根据需要填充 'Instruction' 列")
-        print(f"3. 使用数据集进行模型训练或其他应用")
-
-    except Exception as e:
-        print(f"\n✗ 数据集构建失败: {str(e)}")
-        import traceback
-        traceback.print_exc()
+    root = Path(__file__).resolve().parents[4]
+    parser = argparse.ArgumentParser(description="Match FlowChart recognition results with image stems.")
+    parser.add_argument("--images", type=Path, default=root / "data/raw/flowchart/diagrams")
+    parser.add_argument("--json", required=True, type=Path, help="Output from recognize_flowchart.py")
+    parser.add_argument("--output", type=Path, default=root / "data/interim/flowchart/flowchart_dataset.csv")
+    parser.add_argument("--error-log", type=Path)
+    args = parser.parse_args()
+    log = args.error_log or args.output.with_name("flowchart_dataset_errors.json")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    DatasetBuilder().build_csv_dataset(args.images, args.json, args.output, log)
 
 
 if __name__ == "__main__":
     main()
-
-# 运行方式: python scripts/build_interim_dataset/uml/match_and_build.py

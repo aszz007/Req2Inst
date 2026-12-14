@@ -38,15 +38,15 @@ METHOD_CKPT_MAP = {
 EXPERT_CLASS_MAP = {
     'text': 'TextExpert',
     'image': 'ImageExpert',
-    'uml': 'UMLExpert',
+    'flowchart': 'FlowChartExpert',
     'general': 'GeneralExpert',
 }
 
 
 def _load_expert(expert_type, ckpt_path, use_4bit):
-    from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+    from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
     cls = {'text': TextExpert, 'image': ImageExpert,
-           'uml': UMLExpert, 'general': GeneralExpert}[expert_type]
+           'flowchart': FlowChartExpert, 'general': GeneralExpert}[expert_type]
     expert = cls(lora_path=ckpt_path, use_4bit=use_4bit)
     ok = expert.load_model()
     return expert if ok else None
@@ -54,15 +54,15 @@ def _load_expert(expert_type, ckpt_path, use_4bit):
 
 def _load_samples(expert_type, n):
     from src.training.data_loader import (
-        TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+        TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
         GeneralDatasetLoader, split_dataset_for_expert,
     )
     if expert_type == 'text':
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
-    elif expert_type == 'uml':
-        data = UMLDatasetLoader().load_csv_file()
+    elif expert_type == 'flowchart':
+        data = FlowChartDatasetLoader().load_csv_file()
     else:
         data = GeneralDatasetLoader().load_all_data()
     _, _, test_data = split_dataset_for_expert(data, expert_type)
@@ -152,7 +152,7 @@ def _run_config(expert_type, ckpt_path, samples, use_4bit):
 def main():
     parser = argparse.ArgumentParser(description='Diagnose p_tuning/prompt_tuning inference precision')
     parser.add_argument('--method', required=True, choices=['p_tuning', 'prompt_tuning'])
-    parser.add_argument('--expert-type', required=True, choices=['text', 'image', 'uml', 'general'])
+    parser.add_argument('--expert-type', required=True, choices=['text', 'image', 'flowchart', 'general'])
     parser.add_argument('--n-samples', type=int, default=N_SAMPLES,
                         help='Number of test samples (default: 5)')
     parser.add_argument('--skip-4bit', action='store_true',

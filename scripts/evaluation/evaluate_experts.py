@@ -34,10 +34,10 @@ from src.instruction_generation.quality_validator import QualityValidator
 from src.training.data_loader import (
     TextDatasetLoader,
     ImageDatasetLoader,
-    UMLDatasetLoader,
+    FlowChartDatasetLoader,
     split_dataset_for_expert
 )
-from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
 from src.utils.logger import get_logger
 import traceback
 
@@ -255,14 +255,14 @@ class ExpertEvaluator:
 
         return results
 
-    def evaluate_uml_expert(
+    def evaluate_flowchart_expert(
             self,
             num_samples: Optional[int] = None,
             save_predictions: bool = True,
             batch_size: int = 8
     ) -> Dict:
         """
-        评估UML专家
+        评估FlowChart专家
 
         Args:
             num_samples: 使用的样本数
@@ -273,28 +273,28 @@ class ExpertEvaluator:
             dict: 评估结果
         """
         logger.info("=" * 80)
-        logger.info("评估UML专家")
+        logger.info("评估FlowChart专家")
         logger.info("=" * 80)
 
-        # 加载数据集（只有一个版本：uml_dataset.csv）
-        loader = UMLDatasetLoader()
+        # 加载数据集（只有一个版本：flowchart_dataset.csv）
+        loader = FlowChartDatasetLoader()
         data = loader.load_csv_file()
-        _, _, test_data = split_dataset_for_expert(data, 'uml')
+        _, _, test_data = split_dataset_for_expert(data, 'flowchart')
 
         if num_samples:
             test_data = test_data[:num_samples]
 
         logger.info(f"测试样本数: {len(test_data)}")
         logger.info(f"批处理大小: {batch_size}")
-        logger.info(f"UML数据集: uml_dataset.csv")
+        logger.info(f"FlowChart数据集: flowchart_dataset.csv")
 
         # 显示样本数据
-        self._display_samples(test_data, "UML Expert")
+        self._display_samples(test_data, "FlowChart Expert")
 
         # 加载专家
-        expert = UMLExpert()
+        expert = FlowChartExpert()
         if not expert.load_model():
-            logger.error("UML专家加载失败")
+            logger.error("FlowChart专家加载失败")
             return {}
 
         # 批量生成预测
@@ -316,7 +316,7 @@ class ExpertEvaluator:
         results = self._evaluate_predictions(
             predictions=predictions,
             references=references,
-            expert_name='uml_expert',
+            expert_name='flowchart_expert',
             inputs=inputs,
             save_predictions=save_predictions,
             save_dir=str(self.path_cfg.METRICS_DIR)
@@ -346,44 +346,44 @@ class ExpertEvaluator:
         logger.info("=" * 80)
 
         # 加载混合数据集
-        # 使用uml_dataset.csv
+        # 使用flowchart_dataset.csv
         text_loader = TextDatasetLoader()
         image_loader = ImageDatasetLoader()
-        uml_loader = UMLDatasetLoader()
+        flowchart_loader = FlowChartDatasetLoader()
 
         text_data = text_loader.load_csv_files()
         image_data = image_loader.load_csv_file()
-        uml_data = uml_loader.load_csv_file()
+        flowchart_data = flowchart_loader.load_csv_file()
 
         # 从每个数据集取测试集
         _, _, text_test = split_dataset_for_expert(text_data, 'text')
         _, _, image_test = split_dataset_for_expert(image_data, 'image')
-        _, _, uml_test = split_dataset_for_expert(uml_data, 'uml')
+        _, _, flowchart_test = split_dataset_for_expert(flowchart_data, 'flowchart')
 
         # 使用全部测试数据以获得最可靠的评估结果
         if num_samples:
             # 如果指定了num_samples，则按比例从每个数据集采样
-            text_ratio = len(text_test) / (len(text_test) + len(image_test) + len(uml_test))
-            image_ratio = len(image_test) / (len(text_test) + len(image_test) + len(uml_test))
-            uml_ratio = len(uml_test) / (len(text_test) + len(image_test) + len(uml_test))
+            text_ratio = len(text_test) / (len(text_test) + len(image_test) + len(flowchart_test))
+            image_ratio = len(image_test) / (len(text_test) + len(image_test) + len(flowchart_test))
+            flowchart_ratio = len(flowchart_test) / (len(text_test) + len(image_test) + len(flowchart_test))
 
             text_samples = min(int(num_samples * text_ratio), len(text_test))
             image_samples = min(int(num_samples * image_ratio), len(image_test))
-            uml_samples = min(int(num_samples * uml_ratio), len(uml_test))
+            flowchart_samples = min(int(num_samples * flowchart_ratio), len(flowchart_test))
 
             test_data = (
                 text_test[:text_samples] +
                 image_test[:image_samples] +
-                uml_test[:uml_samples]
+                flowchart_test[:flowchart_samples]
             )
-            logger.info(f"测试样本数: {len(test_data)} (text: {text_samples}, image: {image_samples}, uml: {uml_samples})")
+            logger.info(f"测试样本数: {len(test_data)} (text: {text_samples}, image: {image_samples}, flowchart: {flowchart_samples})")
         else:
             # 使用全部测试集数据
-            test_data = text_test + image_test + uml_test
-            logger.info(f"测试样本数: {len(test_data)} (text: {len(text_test)}, image: {len(image_test)}, uml: {len(uml_test)})")
+            test_data = text_test + image_test + flowchart_test
+            logger.info(f"测试样本数: {len(test_data)} (text: {len(text_test)}, image: {len(image_test)}, flowchart: {len(flowchart_test)})")
 
         logger.info(f"批处理大小: {batch_size}")
-        logger.info(f"UML数据集: uml_dataset.csv")
+        logger.info(f"FlowChart数据集: flowchart_dataset.csv")
 
         # 显示样本数据
         self._display_samples(test_data, "General Expert")
@@ -596,11 +596,11 @@ class ExpertEvaluator:
             # 即使失败也要清理GPU显存
             self._force_cleanup_gpu()
 
-        # UML专家
+        # FlowChart专家
         try:
-            all_results['uml_expert'] = self.evaluate_uml_expert(num_samples)
+            all_results['flowchart_expert'] = self.evaluate_flowchart_expert(num_samples)
         except Exception as e:
-            logger.error(f"UML专家评估失败: {e}")
+            logger.error(f"FlowChart专家评估失败: {e}")
             # 即使失败也要清理GPU显存
             self._force_cleanup_gpu()
 
@@ -727,7 +727,7 @@ class ExpertEvaluator:
 
 def main():
     parser = argparse.ArgumentParser(description='评估专家性能')
-    parser.add_argument('--expert', type=str, choices=['text', 'image', 'uml', 'general', 'all'],
+    parser.add_argument('--expert', type=str, choices=['text', 'image', 'flowchart', 'general', 'all'],
                         default='all', help='要评估的专家')
     parser.add_argument('--num-samples', type=int, default=None,
                         help='使用的样本数(None表示全部)')
@@ -785,10 +785,10 @@ def main():
             results = evaluator.evaluate_image_expert(num_samples=args.num_samples)
             if args.save_dir:
                 evaluator._save_all_results({'image_expert': results}, args.save_dir)
-        elif args.expert == 'uml':
-            results = evaluator.evaluate_uml_expert(num_samples=args.num_samples)
+        elif args.expert == 'flowchart':
+            results = evaluator.evaluate_flowchart_expert(num_samples=args.num_samples)
             if args.save_dir:
-                evaluator._save_all_results({'uml_expert': results}, args.save_dir)
+                evaluator._save_all_results({'flowchart_expert': results}, args.save_dir)
         elif args.expert == 'general':
             results = evaluator.evaluate_general_expert(num_samples=args.num_samples)
             if args.save_dir:

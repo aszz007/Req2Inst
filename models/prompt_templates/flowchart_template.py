@@ -1,7 +1,7 @@
 """
-UML业务逻辑指令生成Prompt模板
-功能：将UML用例图JSON转换为业务逻辑实现指令
-输入：UML JSON（包含actors, use_cases, relationships等）
+FlowChart业务逻辑指令生成Prompt模板
+功能：将FlowChart JSON转换为业务逻辑实现指令
+输入：FlowChart JSON（包含actors, use_cases, relationships等）
 输出：三段式业务逻辑实现指令（Definition / Emphasis & Caution / Things to Avoid）
 """
 
@@ -9,57 +9,44 @@ import json
 from typing import Union
 
 
-class UMLInstructionTemplate:
-    """UML JSON → 业务逻辑实现指令 的Prompt模板"""
+class FlowChartInstructionTemplate:
+    """FlowChart JSON → 业务逻辑实现指令 的Prompt模板"""
 
     # ==================== 识别阶段Prompt（预处理） ====================
-    UML_RECOGNITION_PROMPT = """Please carefully analyze this Use Case Diagram and output the recognition results in JSON format.
-
-A Use Case Diagram is a type of UML diagram used to describe system functions and user interactions. Please identify:
-
-1. **actors**: List of actors (typically stick figures or text labels)
-   - Each actor includes: name, position (e.g., "left", "right")
-
-2. **use_cases**: List of use cases (typically ovals)
-   - Each use case includes: name, description (brief description)
-
-3. **system_boundary**: System boundary
-   - Includes: name (system name), is_present (whether boundary box exists)
-
-4. **relationships**: List of relationships
-   - Each relationship includes:
-     - type ("association", "include", "extend", "generalization")
-     - from (starting element)
-     - to (ending element)
-     - description (relationship description)
-
-5. **overall_description**: Overall description (summarize the system functionality in one paragraph)
-
-Please output strictly in JSON format. Example:
-{
-  "actors": [{"name": "User", "position": "left"}],
-  "use_cases": [{"name": "Login System", "description": "User login functionality"}],
-  "system_boundary": {"name": "System Name", "is_present": true},
-  "relationships": [{"type": "association", "from": "User", "to": "Login System", "description": "User can login"}],
-  "overall_description": "This is a use case diagram..."
-}
-
-If the image is not a use case diagram or cannot be recognized, please explain in overall_description.
-Important: Ensure complete JSON output with all brackets properly closed. Use English for all content."""
+    FLOWCHART_RECOGNITION_PROMPT = """Read this serial swimlane activity diagram. Return only one compact
+English JSON object with exactly five fields in this order. No Markdown, coordinates,
+invented steps, use_cases or relationships.
+1. system_boundary: {"name":"printed title without the trailing (filename)","is_present":true}.
+2. actors: all business lanes from left to right as {"name":"User","role_status":"active"}.
+Use co_actor_only for a pale blue "Co-actor only" box and unlinked for "No linked use case".
+Skip these boxes as actions. Exclude the special lane "System (Auxiliary)" from actors.
+3. nodes: one per start, action, decision question and end, each with a unique short id,
+type (start/action/decision/end), actor (exact lane name) and nonempty label (Start, End,
+question or clean action name). Strip (co-actors: A, B), (ref), <<required>>, <<optional>>
+and their guillemet equivalents. Encode these separately as co_actors (array of names),
+is_ref:true, and kind required or optional. Preserve each reference as a separate node.
+Use kind auxiliary for unmarked actions in System (Auxiliary). Omit primary and other defaults.
+4. edges: follow every arrow using from and to IDs. Bypass placeholders and unlabeled
+merge diamonds, connecting both paths to their continuation. Give each decision exactly
+two exits with condition yes and no. Keep optional branches separate even after a merge.
+5. overall_description: briefly summarize the system, roles, ordered steps, required
+and optional actions and auxiliary operations in English.
+Example:
+{"system_boundary":{"name":"Orders","is_present":true},"actors":[{"name":"Buyer","role_status":"active"}],"nodes":[{"id":"N0","type":"start","actor":"Buyer","label":"Start"},{"id":"N1","type":"action","actor":"Buyer","label":"Order"},{"id":"N2","type":"end","actor":"Buyer","label":"End"}],"edges":[{"from":"N0","to":"N1"},{"from":"N1","to":"N2"}],"overall_description":"The buyer places an order."}"""
 
     @staticmethod
     def get_recognition_prompt() -> str:
         """
-        获取UML识别Prompt（用于预处理阶段）
+        获取FlowChart识别Prompt（用于预处理阶段）
 
         Returns:
-            str: UML识别的Prompt文本
+            str: FlowChart识别的Prompt文本
         """
-        return UMLInstructionTemplate.UML_RECOGNITION_PROMPT
+        return FlowChartInstructionTemplate.FLOWCHART_RECOGNITION_PROMPT
 
     # ==================== 指令生成阶段Prompt ====================
     # 系统提示词（定义角色和核心原则）
-    SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input UML Use Case Diagram structured data (JSON format), write an English task instruction for crowdsourcing workers.
+    SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input FlowChart structured data (JSON format), write an English task instruction for crowdsourcing workers.
 
 Core Principles:
 1. Data-Driven: Actor names and Use Case names in the instruction must strictly reference the original names from JSON source data. Do not omit, abbreviate, or rewrite.
@@ -86,14 +73,14 @@ CRITICAL RULES:
 - Output ONLY these three lines, nothing else"""
 
     @staticmethod
-    def build_prompt(uml_json: Union[str, dict]) -> str:
+    def build_prompt(flowchart_json: Union[str, dict]) -> str:
         """
-        构建UML JSON生成业务逻辑指令的完整prompt
+        构建FlowChart JSON生成业务逻辑指令的完整prompt
 
         Args:
-            uml_json: UML用例图数据，支持两种格式：
-                1. JSON字符串：完整的UML识别结果
-                2. dict对象：UML识别结果字典
+            flowchart_json: FlowChart数据，支持两种格式：
+                1. JSON字符串：完整的FlowChart识别结果
+                2. dict对象：FlowChart识别结果字典
 
         Returns:
             str: 完整的prompt（Qwen对话格式）
@@ -101,77 +88,48 @@ CRITICAL RULES:
         Example:
             >>> # 方式1: 传入JSON字符串
             >>> json_str = '{"actors": [...], "use_cases": [...], "relationships": [...]}'
-            >>> prompt = UMLInstructionTemplate.build_prompt(json_str)
+            >>> prompt = FlowChartInstructionTemplate.build_prompt(json_str)
 
             >>> # 方式2: 传入dict对象
-            >>> uml_data = {
+            >>> flowchart_data = {
             ...     "actors": [{"name": "User", "position": "left"}],
             ...     "use_cases": [{"name": "Login", "description": "User login"}],
             ...     "relationships": [{"type": "association", "from": "User", "to": "Login"}]
             ... }
-            >>> prompt = UMLInstructionTemplate.build_prompt(uml_data)
+            >>> prompt = FlowChartInstructionTemplate.build_prompt(flowchart_data)
         """
-        # 处理输入格式
-        if isinstance(uml_json, dict):
-            # 过滤元数据字段和actor中的position字段
-            filtered_data = {
-                k: v for k, v in uml_json.items()
-                if k not in ['confidence', 'recognition_status', 'processing_time']
-            }
-            # 过滤actor中的position字段
-            if 'actors' in filtered_data and isinstance(filtered_data['actors'], list):
-                filtered_actors = []
-                for actor in filtered_data['actors']:
-                    if isinstance(actor, dict):
-                        # 移除position字段
-                        filtered_actor = {k: v for k, v in actor.items() if k != 'position'}
-                        filtered_actors.append(filtered_actor)
-                    else:
-                        filtered_actors.append(actor)
-                filtered_data['actors'] = filtered_actors
+        if not isinstance(flowchart_json, (dict, str)):
+            raise TypeError("Expected a JSON string or dictionary")
+        try:
+            data = json.loads(flowchart_json) if isinstance(flowchart_json, str) else flowchart_json
+        except json.JSONDecodeError:
+            data = None
+        json_str = flowchart_json
+        guidance = ""
+        if isinstance(data, dict):
+            filtered = {k: v for k, v in data.items()
+                        if k not in ("confidence", "recognition_status", "processing_time")}
+            if "actors" in filtered:
+                filtered["actors"] = [
+                    {k: v for k, v in actor.items() if k != "position"}
+                    if isinstance(actor, dict) else actor for actor in data["actors"]
+                ]
+            json_str = json.dumps(filtered, ensure_ascii=False, separators=(",", ":"))
+            if "nodes" in data:
+                guidance = ("Use nodes and edges for flow and handoffs. References reuse existing "
+                            "actions. Do not invent links for unlinked roles or treat the auxiliary "
+                            "lane as a business actor.\n")
 
-            # 转为压缩JSON字符串（无空格、无换行）
-            json_str = json.dumps(filtered_data, ensure_ascii=False, separators=(',', ':'))
-        elif isinstance(uml_json, str):
-            # 尝试解析为JSON以验证格式
-            try:
-                parsed = json.loads(uml_json)
-                # 过滤元数据字段和actor中的position字段
-                filtered_data = {
-                    k: v for k, v in parsed.items()
-                    if k not in ['confidence', 'recognition_status', 'processing_time']
-                }
-                # 过滤actor中的position字段
-                if 'actors' in filtered_data and isinstance(filtered_data['actors'], list):
-                    filtered_actors = []
-                    for actor in filtered_data['actors']:
-                        if isinstance(actor, dict):
-                            # 移除position字段
-                            filtered_actor = {k: v for k, v in actor.items() if k != 'position'}
-                            filtered_actors.append(filtered_actor)
-                        else:
-                            filtered_actors.append(actor)
-                    filtered_data['actors'] = filtered_actors
-
-                # 转为压缩JSON字符串（无空格、无换行）
-                json_str = json.dumps(filtered_data, ensure_ascii=False, separators=(',', ':'))
-            except json.JSONDecodeError:
-                # 如果不是有效JSON，直接使用
-                json_str = uml_json
-        else:
-            raise TypeError("uml_json必须是str或dict类型")
-
-        # 构建用户消息
-        user_message = f"""UML Use Case Diagram structured data (JSON format):
+        user_message = f"""{guidance}FlowChart structured data (JSON format):
 ```json
 {json_str}
 ```
 
-{UMLInstructionTemplate.FORMAT_INSTRUCTIONS}"""
+{FlowChartInstructionTemplate.FORMAT_INSTRUCTIONS}"""
 
         # 构建完整的Qwen格式prompt（assistant部分使用空think块禁用Qwen3思考模式）
         prompt = f"""<|im_start|>system
-{UMLInstructionTemplate.SYSTEM_PROMPT}<|im_end|>
+{FlowChartInstructionTemplate.SYSTEM_PROMPT}<|im_end|>
 <|im_start|>user
 {user_message}<|im_end|>
 <|im_start|>assistant
@@ -184,28 +142,28 @@ CRITICAL RULES:
         return prompt
 
     @staticmethod
-    def build_batch_prompt(uml_jsons: list) -> list:
+    def build_batch_prompt(flowchart_jsons: list) -> list:
         """
         批量构建prompt
 
         Args:
-            uml_jsons: UML JSON列表（支持str或dict）
+            flowchart_jsons: FlowChart JSON列表（支持str或dict）
 
         Returns:
             list: prompt列表
         """
         return [
-            UMLInstructionTemplate.build_prompt(uml)
-            for uml in uml_jsons
+            FlowChartInstructionTemplate.build_prompt(flowchart)
+            for flowchart in flowchart_jsons
         ]
 
     @staticmethod
-    def extract_key_elements(uml_data: Union[str, dict]) -> dict:
+    def extract_key_elements(flowchart_data: Union[str, dict]) -> dict:
         """
-        从UML JSON中提取关键业务元素（忽略视觉信息）
+        从FlowChart JSON中提取关键业务元素（忽略视觉信息）
 
         Args:
-            uml_data: UML JSON数据
+            flowchart_data: FlowChart JSON数据
 
         Returns:
             dict: 提取的关键元素
@@ -217,19 +175,13 @@ CRITICAL RULES:
                     'associations': list
                 }
         """
-        if isinstance(uml_data, str):
+        if isinstance(flowchart_data, str):
             try:
-                data = json.loads(uml_data)
+                data = json.loads(flowchart_data)
             except json.JSONDecodeError:
-                return {
-                    'actors': [],
-                    'use_cases': [],
-                    'include_relations': [],
-                    'extend_relations': [],
-                    'associations': []
-                }
+                data = {}
         else:
-            data = uml_data
+            data = flowchart_data
 
         # 提取actors（仅名称，忽略position）
         actors = [
@@ -275,13 +227,18 @@ CRITICAL RULES:
             'use_cases': use_cases,
             'include_relations': include_relations,
             'extend_relations': extend_relations,
-            'associations': associations
+            'associations': associations,
+            'relationships': relationships,
+            'system_boundary': data.get('system_boundary', data.get('title', '')),
+            'nodes': data.get('nodes', []),
+            'edges': data.get('edges', []),
+            'overall_description': data.get('overall_description', '')
         }
 
     @staticmethod
     def validate_instruction(instruction: str) -> dict:
         """
-        验证生成的指令是否符合UML业务逻辑三段式格式
+        验证生成的指令是否符合FlowChart业务逻辑三段式格式
 
         修复：检查结构而非仅关键词存在性
 
@@ -318,7 +275,7 @@ CRITICAL RULES:
                 content = line[len('Definition:'):].strip()
                 if content:
                     result['has_definition'] = True
-                    # 检查是否包含业务逻辑关键词（UML任务的核心）
+                    # 检查是否包含业务逻辑关键词（FlowChart任务的核心）
                     # 注意：使用子串匹配，需包含模型实际生成的动词变体
                     # interact/interacts/interacting 均不含 interaction，需单独列出
                     business_keywords = [

@@ -30,7 +30,7 @@ import numpy as np
 
 from config.settings import get_path_config
 from src.training.data_loader import (
-    TextDatasetLoader, ImageDatasetLoader, UMLDatasetLoader,
+    TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
     GeneralDatasetLoader, split_dataset_for_expert
 )
 from src.baselines.inference_utils import (
@@ -45,13 +45,13 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp3_moe_architecture'
 
-SPECIALIZED_TYPES = ['text', 'image', 'uml']
+SPECIALIZED_TYPES = ['text', 'image', 'flowchart']
 
 
 def _get_expert(expert_type, lora_path=None):
-    from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+    from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
     cls = {'text': TextExpert, 'image': ImageExpert,
-           'uml': UMLExpert, 'general': GeneralExpert}[expert_type]
+           'flowchart': FlowChartExpert, 'general': GeneralExpert}[expert_type]
     return cls(lora_path=lora_path, use_4bit=True)
 
 
@@ -60,8 +60,8 @@ def _load_test_data(expert_type):
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
-    elif expert_type == 'uml':
-        data = UMLDatasetLoader().load_csv_file()
+    elif expert_type == 'flowchart':
+        data = FlowChartDatasetLoader().load_csv_file()
     else:
         data = GeneralDatasetLoader().load_all_data()
     _, _, test_data = split_dataset_for_expert(data, expert_type)
@@ -419,7 +419,7 @@ def run(args):
         except Exception as e:
             logger.error(f'单模型 {et} 失败: {e}')
 
-    # MoE-4: text/image/uml匹配 + general匹配，四域平均
+    # MoE-4: text/image/flowchart匹配 + general匹配，四域平均
     # general匹配分复用exp2的lora_moe/general缓存
     moe4_general_rougeL = 0.0
     moe4_general_f1 = 0.0
@@ -441,7 +441,7 @@ def run(args):
     moe4_rougeL = np.mean(moe4_all_rougeL) if moe4_all_rougeL else 0
     moe4_f1 = np.mean(moe4_all_f1) if moe4_all_f1 else 0
 
-    # MoE-3: text/image/uml匹配 + general通过TextExpert退化路由，四域平均
+    # MoE-3: text/image/flowchart匹配 + general通过TextExpert退化路由，四域平均
     moe3_all_rougeL = list(matched_rougeL.values()) + [moe3_general_rougeL]
     moe3_all_f1 = list(matched_f1.values()) + [moe3_general_f1]
     moe3_rougeL = np.mean(moe3_all_rougeL) if moe3_all_rougeL else 0
@@ -456,7 +456,7 @@ def run(args):
             'rougeL': moe3_rougeL,
             'f1': moe3_f1,
             'note': 'General domain routed to TextExpert (largest share in general training set). '
-                    'Scores are four-domain averages: text/image/uml matched + general-via-text.'
+                    'Scores are four-domain averages: text/image/flowchart matched + general-via-text.'
         },
         'Single': {'rougeL': single_rougeL, 'f1': single_f1},
     }

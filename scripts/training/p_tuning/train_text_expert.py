@@ -148,7 +148,7 @@ def main():
         print()
         print("下一步:")
         print("  1. 可以使用该权重进行推理测试")
-        print("  2. 继续训练其他专家（Image, UML, General）")
+        print("  2. 继续训练其他专家（Image, FlowChart, General）")
         print()
 
         return 0

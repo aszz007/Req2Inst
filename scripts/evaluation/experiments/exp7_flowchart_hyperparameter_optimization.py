@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 """
-Experiment 7: UML Expert LoRA Hyperparameter Optimization
+Experiment 7: FlowChart Expert LoRA Hyperparameter Optimization
 
 Motivation: Exp4 found text_r64_a128_d0.05 as the optimal config for Text Expert,
-and this was applied globally to all experts including UML. However, UML Expert
+and this was applied globally to all experts including FlowChart. However, FlowChart Expert
 showed no improvement or slight degradation compared to the original default.
-UML data has distinct characteristics (avg 1063 tokens, highly structured
+FlowChart data has distinct characteristics (avg 1063 tokens, highly structured
 relational JSON) that may actually prefer a lower-rank configuration with
 stronger regularisation.
 
-Research question: Is rank=64 truly optimal for UML, or does UML peak at a
+Research question: Is rank=64 truly optimal for FlowChart, or does FlowChart peak at a
 lower rank where generalisation matters more than raw capacity?
 
-Baseline: Reuses the existing lora_moe UML checkpoint (trained at r64/a128/d0.05,
+Baseline: Reuses the existing lora_moe FlowChart checkpoint (trained at r64/a128/d0.05,
 the current LoRATrainer default after Exp4's global parameter transfer).
 
 CONFIGS design (12 configurations):
-  - (64, 128, 0.05) baseline — reuse LORA_MOE_CKPTS['uml'], NO retrain
-  - Sweep downward: r8, r16(×3 dropout), r32(×3 dropout) — test if UML prefers lower rank
-  - Intermediate: r48 — does UML peak between r32 and r64?
+  - (64, 128, 0.05) baseline — reuse LORA_MOE_CKPTS['flowchart'], NO retrain
+  - Sweep downward: r8, r16(×3 dropout), r32(×3 dropout) — test if FlowChart prefers lower rank
+  - Intermediate: r48 — does FlowChart peak between r32 and r64?
   - Same-rank dropout ablation: r64 with d0.0 and d0.1
-  - Upper bound: r96 — does further capacity help UML at all?
+  - Upper bound: r96 — does further capacity help FlowChart at all?
 
-Output: outputs/evaluations/experiments/exp7_uml_hyperparameters/
+Output: outputs/evaluations/experiments/exp7_flowchart_hyperparameters/
 """
 
 import sys
@@ -41,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from config.settings import get_path_config
-from src.training.data_loader import UMLDatasetLoader, split_dataset_for_expert
+from src.training.data_loader import FlowChartDatasetLoader, split_dataset_for_expert
 from src.baselines.inference_utils import (
     save_predictions_cache, load_predictions_cache,
     compute_all_metrics, save_experiment_results,
@@ -52,10 +52,10 @@ logger = get_logger('experiments.exp7')
 
 path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp7'
-EXP_DIR   = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp7_uml_hyperparameters'
+EXP_DIR   = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp7_flowchart_hyperparameters'
 
 # -------------------------------------------------------------------------
-# Baseline: the existing UML checkpoint was trained with the post-Exp4
+# Baseline: the existing FlowChart checkpoint was trained with the post-Exp4
 # LoRATrainer defaults: rank=64, alpha=128, dropout=0.05.
 # -------------------------------------------------------------------------
 BASELINE_RANK    = 64
@@ -67,7 +67,7 @@ BASELINE_DROPOUT = 0.05
 # Alpha = 2 × rank throughout (same scaling convention as Exp4)
 # -------------------------------------------------------------------------
 CONFIGS = [
-    (64, 128, 0.05),   # baseline — reuse LORA_MOE_CKPTS['uml'], NO retrain
+    (64, 128, 0.05),   # baseline — reuse LORA_MOE_CKPTS['flowchart'], NO retrain
     (8,  16,  0.05),   # floor: minimum rank to bound the performance curve
     (16, 32,  0.0),
     (16, 32,  0.05),
@@ -75,10 +75,10 @@ CONFIGS = [
     (32, 64,  0.0),
     (32, 64,  0.05),
     (32, 64,  0.1),
-    (48, 96,  0.05),   # intermediate: does UML peak before r64?
+    (48, 96,  0.05),   # intermediate: does FlowChart peak before r64?
     (64, 128, 0.0),    # same rank as baseline, dropout ablation
     (64, 128, 0.1),    # same rank as baseline, dropout ablation
-    (96, 192, 0.05),   # upper bound: does more capacity help UML at all?
+    (96, 192, 0.05),   # upper bound: does more capacity help FlowChart at all?
 ]
 
 
@@ -103,7 +103,7 @@ def _is_full_run_cache(cache_dir, filename):
 
 
 def _config_name(rank, alpha, dropout):
-    return f'uml_r{rank}_a{alpha}_d{dropout}'
+    return f'flowchart_r{rank}_a{alpha}_d{dropout}'
 
 
 def _is_baseline(rank, alpha, dropout):
@@ -111,9 +111,9 @@ def _is_baseline(rank, alpha, dropout):
 
 
 def _get_ckpt_path(rank, alpha, dropout):
-    """Baseline reuses the production UML ckpt; all others go to lora_moe_exp7/."""
+    """Baseline reuses the production FlowChart ckpt; all others go to lora_moe_exp7/."""
     if _is_baseline(rank, alpha, dropout):
-        return path_cfg.LORA_MOE_CKPTS['uml']
+        return path_cfg.LORA_MOE_CKPTS['flowchart']
     return path_cfg.CHECKPOINTS_DIR / 'lora_moe_exp7' / _config_name(rank, alpha, dropout)
 
 
@@ -136,11 +136,11 @@ def train_config(rank, alpha, dropout, args):
         logger.info(f'检查点已存在，跳过训练: {ckpt_path}')
         return
 
-    logger.info(f'训练 UML 配置 r={rank} a={alpha} d={dropout} -> {ckpt_path}')
+    logger.info(f'训练 FlowChart 配置 r={rank} a={alpha} d={dropout} -> {ckpt_path}')
     from src.training.lora_trainer import LoRATrainer
 
     trainer = LoRATrainer(
-        expert_type='uml',
+        expert_type='flowchart',
         output_dir=str(ckpt_path),
         debug_samples=False,
         lora_rank=rank,
@@ -163,7 +163,7 @@ def run_inference(rank, alpha, dropout, test_data, args):
     Returns the loaded cache dict, or None on failure.
 
     Note on batch_size:
-      UML sequences average 1063 tokens (95th-percentile 1554 tokens).
+      FlowChart sequences average 1063 tokens (95th-percentile 1554 tokens).
       Training already uses batch=1 to avoid OOM.  For inference we use
       batch_size=2 as a safe default; reduce further if OOM occurs.
     """
@@ -181,9 +181,9 @@ def run_inference(rank, alpha, dropout, test_data, args):
         return None
 
     logger.info(f'{cfg_name}: 从 {ckpt_path} 执行推理')
-    from src.experts import UMLExpert
+    from src.experts import FlowChartExpert
 
-    expert = UMLExpert(lora_path=str(ckpt_path), use_4bit=True)
+    expert = FlowChartExpert(lora_path=str(ckpt_path), use_4bit=True)
     if not expert.load_model():
         logger.error(f'{cfg_name}: 模型加载失败')
         return None
@@ -195,7 +195,7 @@ def run_inference(rank, alpha, dropout, test_data, args):
         inputs, references = inputs[:10], references[:10]
 
     try:
-        # batch_size=2: UML平均序列长度1063 tokens，比Text长3倍，需使用更保守的batch
+        # batch_size=2: FlowChart平均序列长度1063 tokens，比Text长3倍，需使用更保守的batch
         predictions = expert.batch_generate_instruction(inputs, batch_size=2)
     except Exception as e:
         logger.error(f'{cfg_name}: 生成失败: {e}')
@@ -209,7 +209,7 @@ def run_inference(rank, alpha, dropout, test_data, args):
         for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references))
     ]
     save_predictions_cache(
-        samples, 'lora_moe_exp7', 'uml',
+        samples, 'lora_moe_exp7', 'flowchart',
         {'rank': rank, 'alpha': alpha, 'dropout': dropout},
         CACHE_DIR, filename
     )
@@ -260,7 +260,7 @@ def plot_rank_vs_rouge(config_results, exp_dir):
 
     ax.set_xlabel('LoRA Rank')
     ax.set_ylabel('ROUGE-L (Mean over Dropout Settings)')
-    ax.set_title('Exp7: UML Expert — ROUGE-L vs LoRA Rank')
+    ax.set_title('Exp7: FlowChart Expert — ROUGE-L vs LoRA Rank')
     ax.legend()
     ax.grid(alpha=0.3)
     plt.tight_layout()
@@ -323,7 +323,7 @@ def plot_all_configs_bar(config_results, exp_dir):
         ax.legend(fontsize=8)
 
     ax.set_xlabel('ROUGE-L')
-    ax.set_title('Exp7: UML Expert — All Configs ROUGE-L Comparison\n'
+    ax.set_title('Exp7: FlowChart Expert — All Configs ROUGE-L Comparison\n'
                  '(green = better than baseline, red = worse, blue = baseline)')
     ax.grid(axis='x', alpha=0.3)
     plt.tight_layout()
@@ -367,7 +367,7 @@ def plot_heatmap_dropout_alpha(config_results, exp_dir, fixed_rank=32):
     ax.set_yticklabels([str(d) for d in unique_dropouts])
     ax.set_xlabel('Alpha')
     ax.set_ylabel('Dropout')
-    ax.set_title(f'Exp7: UML ROUGE-L Heatmap (rank={fixed_rank})')
+    ax.set_title(f'Exp7: FlowChart ROUGE-L Heatmap (rank={fixed_rank})')
     for i in range(len(unique_dropouts)):
         for j in range(len(unique_alphas)):
             ax.text(j, i, f'{matrix[i, j]:.3f}',
@@ -383,7 +383,7 @@ def plot_dropout_effect(config_results, exp_dir):
     """
     Line chart: for each rank that has multiple dropout settings,
     ROUGE-L vs dropout.
-    Reveals whether UML is more regularisation-sensitive than Text.
+    Reveals whether FlowChart is more regularisation-sensitive than Text.
     """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -412,7 +412,7 @@ def plot_dropout_effect(config_results, exp_dir):
 
     ax.set_xlabel('Dropout')
     ax.set_ylabel('ROUGE-L')
-    ax.set_title('Exp7: UML Expert — Dropout Effect per Rank')
+    ax.set_title('Exp7: FlowChart Expert — Dropout Effect per Rank')
     ax.legend()
     ax.grid(alpha=0.3)
     plt.tight_layout()
@@ -422,10 +422,10 @@ def plot_dropout_effect(config_results, exp_dir):
     logger.info(f'图表已保存: {path}')
 
 
-def plot_uml_vs_text_transfer(config_results, exp_dir):
+def plot_flowchart_vs_text_transfer(config_results, exp_dir):
     """
     Bar chart comparing the text-transfer baseline (r64, applied from Exp4)
-    against the best UML-specific config found in Exp7.
+    against the best FlowChart-specific config found in Exp7.
 
     Directly answers: does domain-specific hyperparameter search beat
     cross-modal parameter transfer?
@@ -454,7 +454,7 @@ def plot_uml_vs_text_transfer(config_results, exp_dir):
     colors = ['#aec6cf']
 
     if best_key != baseline_key:
-        labels.append(f'Best UML-Specific\n({_config_name(*best_key)})')
+        labels.append(f'Best FlowChart-Specific\n({_config_name(*best_key)})')
         values.append(best_score)
         colors.append('#77dd77' if best_score >= baseline_score else '#ff9999')
 
@@ -487,10 +487,10 @@ def plot_uml_vs_text_transfer(config_results, exp_dir):
 
     ax.set_ylim(0, max(values) * 1.25)
     ax.set_ylabel('ROUGE-L')
-    ax.set_title('Exp7: Cross-Modal Transfer vs UML-Specific Optimisation')
+    ax.set_title('Exp7: Cross-Modal Transfer vs FlowChart-Specific Optimisation')
     ax.grid(axis='y', alpha=0.3)
     plt.tight_layout()
-    path = plots_dir / 'uml_vs_text_transfer.png'
+    path = plots_dir / 'flowchart_vs_text_transfer.png'
     plt.savefig(path, dpi=150, bbox_inches='tight')
     plt.close()
     logger.info(f'对比图已保存: {path}')
@@ -502,21 +502,21 @@ def plot_uml_vs_text_transfer(config_results, exp_dir):
 
 def run(args):
     logger.info('=' * 80)
-    logger.info('实验7: UML专家 LoRA超参数优化')
+    logger.info('实验7: FlowChart专家 LoRA超参数优化')
     logger.info(f'基线: rank={BASELINE_RANK}, alpha={BASELINE_ALPHA}, '
-                f'dropout={BASELINE_DROPOUT}  (复用 lora_moe UML 检查点)')
+                f'dropout={BASELINE_DROPOUT}  (复用 lora_moe FlowChart 检查点)')
     logger.info(f'配置总数: {len(CONFIGS)}')
     logger.info('=' * 80)
 
-    # UMLDatasetLoader uses load_csv_file() (singular),
+    # FlowChartDatasetLoader uses load_csv_file() (singular),
     # unlike TextDatasetLoader.load_csv_files() (plural) used in exp4
-    logger.info('加载UML数据集...')
-    all_data = UMLDatasetLoader().load_csv_file()
-    _, _, test_data = split_dataset_for_expert(all_data, 'uml')
+    logger.info('加载FlowChart数据集...')
+    all_data = FlowChartDatasetLoader().load_csv_file()
+    _, _, test_data = split_dataset_for_expert(all_data, 'flowchart')
     logger.info(f'测试集样本数: {len(test_data)}')
 
     results = {
-        'experiment': 'exp7_uml_hyperparameter_optimization',
+        'experiment': 'exp7_flowchart_hyperparameter_optimization',
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'test_mode': args.test_mode,
         'baseline': {
@@ -615,7 +615,7 @@ def run(args):
         plot_all_configs_bar(config_results, EXP_DIR)
         plot_heatmap_dropout_alpha(config_results, EXP_DIR, fixed_rank=32)
         plot_dropout_effect(config_results, EXP_DIR)
-        plot_uml_vs_text_transfer(config_results, EXP_DIR)
+        plot_flowchart_vs_text_transfer(config_results, EXP_DIR)
     except Exception as e:
         logger.warning(f'绘图失败: {e}')
         logger.warning(traceback.format_exc())
@@ -671,7 +671,7 @@ def _delete_caches_for_rerun(rerun_configs_str):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Exp7: UML Expert LoRA hyperparameter optimization'
+        description='Exp7: FlowChart Expert LoRA hyperparameter optimization'
     )
     parser.add_argument('--force-regenerate', action='store_true',
                         help='即使缓存存在也重新推理')
@@ -687,7 +687,7 @@ def main():
                         help='跳过已有完整缓存的配置（test-mode缓存视为缺失，自动重跑）')
     parser.add_argument('--rerun-configs', type=str, default='',
                         help='强制重跑指定配置（逗号分隔），如 '
-                             '"uml_r32_a64_d0.05,uml_r16_a32_d0.0"；'
+                             '"flowchart_r32_a64_d0.05,flowchart_r16_a32_d0.0"；'
                              '配合 --force-retrain 可同时从头重新训练')
     args = parser.parse_args()
 

@@ -1,6 +1,6 @@
 """
 数据加载器 - 修复版
-负责加载和处理三类数据集(文本、图像、UML)
+负责加载和处理三类数据集(文本、图像、FlowChart)
 支持合理的数据集划分
 
 修复内容：
@@ -37,7 +37,7 @@ from src.utils.file_utils import load_json
 # 导入Prompt模板
 from models.prompt_templates.text_template import TextInstructionTemplate
 from models.prompt_templates.image_template import ImageInstructionTemplate
-from models.prompt_templates.uml_template import UMLInstructionTemplate
+from models.prompt_templates.flowchart_template import FlowChartInstructionTemplate
 from models.prompt_templates.general_template import GeneralInstructionTemplate
 
 logger = get_logger('training.data_loader')
@@ -180,7 +180,7 @@ class InstructionDataset(Dataset):
 
         # 当prompt占满整个序列导致output被完全截断时（valid_labels < MIN_VALID_LABELS），
         # 应用智能截断：截短prompt，保留足够的output token，防止全-100标签导致NaN loss。
-        # 这种情况主要发生在UML/General专家的长JSON输入 + 短max_seq_length场景下。
+        # 这种情况主要发生在FlowChart/General专家的长JSON输入 + 短max_seq_length场景下。
         if valid_labels < MIN_VALID_LABELS:
             output_ids = self.tokenizer(
                 output_text,
@@ -354,22 +354,22 @@ def normalize_json_string(json_str: str) -> str:
         return json_str
 
 
-def filter_uml_json_positions(uml_data: dict) -> dict:
+def filter_flowchart_json_positions(flowchart_data: dict) -> dict:
     """
-    过滤UML JSON中actor的position字段
+    过滤FlowChart JSON中actor的position字段
 
     Args:
-        uml_data: UML JSON数据
+        flowchart_data: FlowChart JSON数据
 
     Returns:
-        过滤后的UML JSON（移除了actor中的position字段）
+        过滤后的FlowChart JSON（移除了actor中的position字段）
     """
-    if not isinstance(uml_data, dict):
-        return uml_data
+    if not isinstance(flowchart_data, dict):
+        return flowchart_data
 
     # 深拷贝以避免修改原数据
     import copy
-    filtered_data = copy.deepcopy(uml_data)
+    filtered_data = copy.deepcopy(flowchart_data)
 
     # 过滤actors中的position字段
     if 'actors' in filtered_data and isinstance(filtered_data['actors'], list):
@@ -588,35 +588,35 @@ class ImageDatasetLoader:
         return all_data
 
 
-class UMLDatasetLoader:
+class FlowChartDatasetLoader:
     """
-    UML数据集加载器
+    FlowChart数据集加载器
 
-    使用单一数据集：uml_dataset.csv（1500条数据）
+    使用单一数据集：flowchart_dataset.csv（1500条数据）
     """
 
     def __init__(self):
         """
-        初始化UML数据加载器
+        初始化FlowChart数据加载器
         """
         self.path_cfg = get_path_config()
-        self.dataset_csv = self.path_cfg.UML_DATASET_CSV
+        self.dataset_csv = self.path_cfg.FLOWCHART_DATASET_CSV
 
-        logger.info(f"初始化UML数据加载器 - 数据集: {self.dataset_csv}")
+        logger.info(f"初始化FlowChart数据加载器 - 数据集: {self.dataset_csv}")
 
     def load_csv_file(self) -> List[Dict]:
         """
-        加载UML CSV文件
+        加载FlowChart CSV文件
 
         Returns:
             数据列表，每项包含input和output
         """
         csv_path = self.dataset_csv
 
-        logger.info(f"加载UML数据集: {csv_path}")
+        logger.info(f"加载FlowChart数据集: {csv_path}")
 
         if not csv_path.exists():
-            logger.error(f"UML数据集文件不存在: {csv_path}")
+            logger.error(f"FlowChart数据集文件不存在: {csv_path}")
             return []
 
         try:
@@ -633,7 +633,7 @@ class UMLDatasetLoader:
 
             # 列名映射（灵活处理不同的命名）
             column_map = {
-                'description': ['description', 'desc', 'uml_description', 'Description'],
+                'description': ['description', 'desc', 'flowchart_description', 'Description'],
                 'instruction': ['instruction', 'Instruction', 'output', 'Output']
             }
 
@@ -675,42 +675,42 @@ class UMLDatasetLoader:
                         try:
                             desc_json = json.loads(description)
                             # 验证是否包含必要字段（actors或use_cases）
-                            if 'actors' in desc_json or 'use_cases' in desc_json:
+                            if 'actors' in desc_json or 'use_cases' in desc_json or {'nodes', 'edges'} <= desc_json.keys():
                                 # 过滤actor中的position字段
-                                filtered_json = filter_uml_json_positions(desc_json)
+                                filtered_json = filter_flowchart_json_positions(desc_json)
                                 # 统一为压缩JSON格式（无空格、无换行）
                                 description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
                             elif 'description' in desc_json:
                                 # 如果只有description字段，也过滤并统一格式
-                                filtered_json = filter_uml_json_positions(desc_json)
+                                filtered_json = filter_flowchart_json_positions(desc_json)
                                 description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
                             else:
                                 # JSON格式不符合预期，记录警告
-                                logger.warning(f"行{idx}: UML JSON格式不符合预期，跳过")
+                                logger.warning(f"行{idx}: FlowChart JSON格式不符合预期，跳过")
                                 continue
                         except json.JSONDecodeError:
                             # 不是有效JSON，当作纯文本处理
                             pass
 
                     # 构建带prompt的输入
-                    prompt = UMLInstructionTemplate.build_prompt(str(description))
+                    prompt = FlowChartInstructionTemplate.build_prompt(str(description))
 
                     data_list.append({
                         'input': str(description),
                         'input_with_prompt': prompt,
                         'output': str(instruction),
-                        'source': 'uml_dataset'
+                        'source': 'flowchart_dataset'
                     })
 
                 except Exception as e:
                     logger.warning(f"处理第{idx}行时出错: {e}")
                     continue
 
-            logger.info(f"成功加载UML数据: {len(data_list)}条")
+            logger.info(f"成功加载FlowChart数据: {len(data_list)}条")
             return data_list
 
         except Exception as e:
-            logger.error(f"加载UML数据失败: {e}")
+            logger.error(f"加载FlowChart数据失败: {e}")
             import traceback
             logger.error(traceback.format_exc())
             return []
@@ -721,7 +721,7 @@ class GeneralDatasetLoader:
     通用专家数据集加载器
 
     功能：
-    - 加载text + image + uml三种数据
+    - 加载text + image + flowchart三种数据
     - 统一使用GeneralInstructionTemplate处理所有输入
     - 确保训练推理一致性
     """
@@ -731,7 +731,7 @@ class GeneralDatasetLoader:
         初始化通用数据加载器
         """
         self.use_domain_templates = use_domain_templates
-        logger.info(f"初始化GeneralDatasetLoader - 将加载text + image + uml数据")
+        logger.info(f"初始化GeneralDatasetLoader - 将加载text + image + flowchart数据")
         logger.info(f"模板模式: {'各领域专用模板 (lora_single)' if use_domain_templates else '通用模板 (general_expert)'}")
 
     def load_all_data(self) -> List[Dict]:
@@ -791,37 +791,37 @@ class GeneralDatasetLoader:
 
         logger.info(f"图像数据: {len(image_raw)}条")
 
-        # 3. 加载UML数据
-        logger.info(f"加载UML数据...")
-        uml_loader = UMLDatasetLoader()
-        uml_raw = uml_loader.load_csv_file()
+        # 3. 加载FlowChart数据
+        logger.info(f"加载FlowChart数据...")
+        flowchart_loader = FlowChartDatasetLoader()
+        flowchart_raw = flowchart_loader.load_csv_file()
 
         # 重新构建prompt - 使用GeneralInstructionTemplate
-        for item in uml_raw:
+        for item in flowchart_raw:
             if self.use_domain_templates:
-                prompt = UMLInstructionTemplate.build_prompt(str(item['input']))
+                prompt = FlowChartInstructionTemplate.build_prompt(str(item['input']))
             else:
                 try:
-                    uml_json = json.loads(item['input']) if isinstance(item['input'], str) else item['input']
-                    uml_json = filter_uml_json_positions(uml_json)
+                    flowchart_json = json.loads(item['input']) if isinstance(item['input'], str) else item['input']
+                    flowchart_json = filter_flowchart_json_positions(flowchart_json)
                 except (json.JSONDecodeError, TypeError):
-                    uml_json = {"description": item['input'], "details": {"diagram_type": "use case diagram"}}
-                prompt = GeneralInstructionTemplate.build_prompt(uml_json, force_type='uml')
+                    flowchart_json = {"description": item['input'], "details": {"diagram_type": "FlowChart"}}
+                prompt = GeneralInstructionTemplate.build_prompt(flowchart_json, force_type='flowchart')
             all_data.append({
                 'input': item['input'],
                 'input_with_prompt': prompt,
                 'output': item['output'],
                 'source': item['source'],
-                'data_type': 'uml'
+                'data_type': 'flowchart'
             })
 
-        logger.info(f"UML数据: {len(uml_raw)}条")
+        logger.info(f"FlowChart数据: {len(flowchart_raw)}条")
 
         # 统计
         logger.info(f"通用数据集总计: {len(all_data)}条")
         logger.info(f"  - 文本: {len(text_raw)}条")
         logger.info(f"  - 图像: {len(image_raw)}条")
-        logger.info(f"  - UML: {len(uml_raw)}条")
+        logger.info(f"  - FlowChart: {len(flowchart_raw)}条")
 
         return all_data
 
@@ -875,7 +875,7 @@ def split_dataset_for_expert(
 
     Args:
         data: 原始数据
-        expert_type: 'text', 'image', 'uml', 'general'
+        expert_type: 'text', 'image', 'flowchart', 'general'
         seed: 随机种子
 
     Returns:
@@ -889,7 +889,7 @@ def split_dataset_for_expert(
         train_ratio, val_ratio, test_ratio = 0.80, 0.15, 0.05
         logger.info(f"小数据集({data_size}条)，使用80:15:5划分策略")
     else:
-        # 大数据量（包括1500条UML数据），使用标准80:10:10划分
+        # 大数据量（包括1500条FlowChart数据），使用标准80:10:10划分
         train_ratio, val_ratio, test_ratio = 0.80, 0.10, 0.10
         logger.info(f"大数据集({data_size}条)，使用80:10:10划分策略")
 

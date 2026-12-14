@@ -9,8 +9,8 @@
 Expert清单(共4个):
 1. Text Expert (text_dataset - 文本需求转众包指令)
 2. Image Expert (image_dataset - 图像描述转标注指令)
-3. UML Expert (uml_dataset.csv - 1500条数据)
-4. General Expert (text + image + uml数据集 - 通用兜底专家)
+3. FlowChart Expert (flowchart_dataset.csv - 1500条数据)
+4. General Expert (text + image + flowchart数据集 - 通用兜底专家)
 
 使用方法:
   # 测试模式(快速验证流程,每个Expert仅训练1个epoch)
@@ -22,7 +22,7 @@ Expert清单(共4个):
   # 训练特定Expert
   python scripts/training/train_all_experts.py --expert text
   python scripts/training/train_all_experts.py --expert image
-  python scripts/training/train_all_experts.py --expert uml
+  python scripts/training/train_all_experts.py --expert flowchart
   python scripts/training/train_all_experts.py --expert general
 
   # 从某个任务继续(例如从任务2开始)
@@ -83,7 +83,7 @@ class TrainingTask:
 
     def __init__(self, task_id: int, expert_type: str, description: str = ""):
         self.task_id = task_id
-        self.expert_type = expert_type  # 'uml', 'general'
+        self.expert_type = expert_type  # 'flowchart', 'general'
         self.description = description
         self.script_path = PROJECT_ROOT / 'training' / 'lora_moe' / f'train_{expert_type}_expert.py'
 
@@ -132,11 +132,11 @@ def create_all_tasks() -> List[TrainingTask]:
     ))
     task_id += 1
 
-    # 任务3: UML Expert
+    # 任务3: FlowChart Expert
     tasks.append(TrainingTask(
         task_id=task_id,
-        expert_type='uml',
-        description="UML描述转换专家(1500条数据)"
+        expert_type='flowchart',
+        description="FlowChart描述转换专家(1500条数据)"
     ))
     task_id += 1
 
@@ -144,7 +144,7 @@ def create_all_tasks() -> List[TrainingTask]:
     tasks.append(TrainingTask(
         task_id=task_id,
         expert_type='general',
-        description="通用兜底专家(text + image + uml数据)"
+        description="通用兜底专家(text + image + flowchart数据)"
     ))
     task_id += 1
 
@@ -261,7 +261,7 @@ def main():
                             help='测试模式:每个Expert仅训练1个epoch,快速验证流程')
     mode_group.add_argument('--all', action='store_true',
                             help='完整训练模式:训练所有4个Expert')
-    mode_group.add_argument('--expert', type=str, choices=['text', 'image', 'uml', 'general'],
+    mode_group.add_argument('--expert', type=str, choices=['text', 'image', 'flowchart', 'general'],
                             help='仅训练指定类型的Expert')
 
     # 其他选项

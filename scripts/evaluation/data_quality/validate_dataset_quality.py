@@ -1,13 +1,13 @@
 """
-UML数据集质量验证脚本
+FlowChart数据集质量验证脚本
 
-验证UML数据集的质量和完整性，包括：
+验证FlowChart数据集的质量和完整性，包括：
 1. Instruction格式完整性（三段式结构）
 2. Things to Avoid部分完整性
 3. Description与Instruction的对应关系
 4. 错误标记和空值检测
 5. Description字段的JSON有效性
-6. UML关键词密度检测
+6. FlowChart关键词密度检测
 7. 内容长度合理性检测
 8. 段落重复内容检测
 9. Actors/Use Cases覆盖度检测
@@ -31,8 +31,8 @@ from datetime import datetime
 from typing import Dict, List, Tuple, Any
 
 
-class UMLDatasetValidator:
-    """UML数据集质量验证器"""
+class FlowChartDatasetValidator:
+    """FlowChart数据集质量验证器"""
 
     def __init__(self, dataset_path: str, enable_period_check: bool = False):
         """
@@ -354,9 +354,9 @@ class UMLDatasetValidator:
 
     def validate_keyword_density(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
         """
-        检查UML关键术语密度
+        检查FlowChart关键术语密度
 
-        验证Instruction是否包含足够的UML相关关键词
+        验证Instruction是否包含足够的FlowChart相关关键词
 
         返回:
             (是否合格, 警告消息列表)
@@ -369,8 +369,8 @@ class UMLDatasetValidator:
 
         instruction_lower = instruction.lower()
 
-        # UML关键术语分类
-        uml_keywords = {
+        # FlowChart关键术语分类
+        flowchart_keywords = {
             'relationships': ['include', 'extend', 'association', 'generalization', 'dependency'],
             'elements': ['actor', 'use case', 'usecase', 'use-case', 'system', 'boundary'],
             'qualifiers': ['required', 'optional', 'mandatory', 'conditional', 'prerequisite'],
@@ -381,19 +381,19 @@ class UMLDatasetValidator:
         category_counts = {}
         total_keywords = 0
 
-        for category, keywords in uml_keywords.items():
+        for category, keywords in flowchart_keywords.items():
             count = sum(1 for keyword in keywords if keyword in instruction_lower)
             category_counts[category] = count
             total_keywords += count
 
-        # 检查是否至少包含3个UML关键词
+        # 检查是否至少包含3个FlowChart关键词
         if total_keywords < 3:
-            warnings.append(f"UML关键术语过少(仅{total_keywords}个)，可能缺乏专业性")
+            warnings.append(f"FlowChart关键术语过少(仅{total_keywords}个)，可能缺乏专业性")
 
         # 检查是否至少有2个类别有关键词
         categories_with_keywords = sum(1 for count in category_counts.values() if count > 0)
         if categories_with_keywords < 2:
-            warnings.append(f"UML关键术语类别单一(仅{categories_with_keywords}类)，建议增加多样性")
+            warnings.append(f"FlowChart关键术语类别单一(仅{categories_with_keywords}类)，建议增加多样性")
 
         return len(warnings) == 0, warnings
 
@@ -621,7 +621,7 @@ class UMLDatasetValidator:
         if not corr_valid:
             result['warnings'].extend([f"[CORRESPONDENCE] {warn}" for warn in corr_warnings])
 
-        # 检查6: UML关键词密度
+        # 检查6: FlowChart关键词密度
         keyword_valid, keyword_warnings = self.validate_keyword_density(instruction, row_num)
         if not keyword_valid:
             result['warnings'].extend([f"[KEYWORD] {warn}" for warn in keyword_warnings])
@@ -651,7 +651,7 @@ class UMLDatasetValidator:
             每行验证结果的列表
         """
         print("=" * 80)
-        print("UML数据集质量验证".center(80))
+        print("FlowChart数据集质量验证".center(80))
         print("=" * 80)
         print(f"数据集: {os.path.basename(self.dataset_path)}")
         print(f"句号检查: {'启用' if self.enable_period_check else '禁用'}")
@@ -827,9 +827,9 @@ def main():
     """主函数"""
     import argparse
 
-    parser = argparse.ArgumentParser(description='验证UML数据集质量')
+    parser = argparse.ArgumentParser(description='验证FlowChart数据集质量')
     parser.add_argument('--dataset', type=str,
-                       default='data/dataset/uml/uml_dataset.csv',
+                       default='data/dataset/flowchart/flowchart_dataset.csv',
                        help='数据集CSV文件路径')
     parser.add_argument('--enable-period-check', action='store_true',
                        help='启用句子结尾句号检查')
@@ -840,7 +840,7 @@ def main():
     args = parser.parse_args()
 
     # 初始化验证器
-    validator = UMLDatasetValidator(
+    validator = FlowChartDatasetValidator(
         dataset_path=args.dataset,
         enable_period_check=args.enable_period_check
     )
@@ -856,7 +856,7 @@ def main():
     # 生成报告
     if args.report_output is None:
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        args.report_output = f'outputs/validation/uml_validation_report_{timestamp}.csv'
+        args.report_output = f'outputs/validation/flowchart_validation_report_{timestamp}.csv'
 
     os.makedirs(os.path.dirname(args.report_output), exist_ok=True)
 
@@ -889,7 +889,7 @@ def main():
         if len(validator.get_error_rows()) > 20:
             print(f"... 还有 {len(validator.get_error_rows()) - 20} 行有错误")
         print(f"\n修复错误请运行:")
-        print(f"python scripts/data_preparation/uml_dataset_regenerate.py")
+        print(f"python scripts/preprocessing/build_final_dataset/flowchart/regenerate_failed_flowchart.py")
 
     if warning_count > 0:
         print(f"\n警告行号: {validator.get_warning_rows()[:20]}")

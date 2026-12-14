@@ -2,7 +2,7 @@
 Fix JSON Output - 修复视觉模型识别结果的 JSON 格式
 
 问题背景:
-    Qwen3-VL 视觉模型（recognize_uml.py / recognize_image.py）批量识别后输出的 JSON 文件中，
+    Qwen3-VL 视觉模型（recognize_flowchart.py / recognize_image.py）批量识别后输出的 JSON 文件中，
     每条记录的 description 字段是一个被序列化为字符串的 JSON（即 JSON-in-string），
     没有换行和缩进，可读性差，且无法直接作为结构化数据使用。
 
@@ -13,10 +13,10 @@ Fix JSON Output - 修复视觉模型识别结果的 JSON 格式
 
 使用方式:
     1. 修改脚本顶部的 input_path / output_path 指向目标文件
-    2. 直接运行: python scripts/utils/fix_json_output.py
+    2. 直接运行: python scripts/fix/fix_json_output.py
 
 适用场景:
-    - UML 识别结果: outputs/recognition_results/uml/*.json
+    - FlowChart 识别结果: outputs/recognition_results/flowchart/*.json
     - 图像识别结果: outputs/recognition_results/image/*.json
 """
 
@@ -24,8 +24,8 @@ import json
 import os
 
 # 输入和输出路径（相对于项目根目录）
-input_path = "outputs/recognition_results/uml/uml_recognition_qwen3_20260210_052354.json"
-output_path = "outputs/recognition_results/uml/uml_recognition_qwen3_20260210_052354_fixed.json"
+input_path = "outputs/recognition_results/flowchart/flowchart_recognition_qwen3_20260210_052354.json"
+output_path = "outputs/recognition_results/flowchart/flowchart_recognition_qwen3_20260210_052354_fixed.json"
 
 # 确保输出目录存在
 os.makedirs(os.path.dirname(output_path), exist_ok=True)

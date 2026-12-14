@@ -1,27 +1,28 @@
 """
-UML用例图识别脚本（简化版）
+FlowChart识别脚本（简化版）
 功能：
-  - 批量识别文件夹中的UML用例图
+  - 批量识别文件夹中的FlowChart
   - 支持Qwen2.5和Qwen3两个视觉模型版本
-  - 输出识别结果到outputs/recognition_results/uml/目录
+  - 输出识别结果到outputs/recognition_results/flowchart/目录
   - 直接调用VisionModel，无冗余代码
 
 用法：
-  python scripts/preprocessing/raw_to_interim/uml/recognize_uml.py --version qwen3
-  python scripts/preprocessing/raw_to_interim/uml/recognize_uml.py --version qwen2.5
-  python scripts/preprocessing/raw_to_interim/uml/recognize_uml.py --version qwen3 --input /path/to/images
+  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen3
+  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen2.5
+  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen3 --input /path/to/images
 """
 
 import argparse
 import json
-import os
+import hashlib
+import re
 import sys
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict
 
 # 添加项目根目录到Python路径
-# 脚本位于: scripts/preprocessing/raw_to_interim/uml/recognize_uml.py
+# 脚本位于: scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py
 # 需要向上4层到达项目根目录
 current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent.parent.parent.parent
@@ -44,35 +45,28 @@ def extract_metadata_from_path(image_path: Path) -> dict:
     Returns:
         dict: 包含domain和complexity的字典
     """
-    metadata = {
-        'domain': 'unknown',
-        'complexity': 'unknown'
-    }
+    match = re.fullmatch(r"(.+)_(simple|medium|complex)_\d+", image_path.stem)
+    if match:
+        return {"domain": match[1], "complexity": match[2]}
+    return {"domain": image_path.parent.name or "unknown", "complexity": "unknown"}
 
-    try:
-        # 从父目录名获取领域
-        parent_dir = image_path.parent.name
-        metadata['domain'] = parent_dir
 
-        # 从文件名获取复杂度
-        filename = image_path.stem  # 不含扩展名的文件名
-        parts = filename.split('_')
+def _summary(result):
+    data = json.loads(result["description"])
+    print("system_boundary:", data["system_boundary"]["name"],
+          *(f"{key}={len(data[key])}" for key in
+            ("actors", "use_cases", "nodes", "edges", "relationships")))
 
-        # 假设格式为: domain_complexity_index
-        if len(parts) >= 2:
-            complexity = parts[1]
-            if complexity in ['simple', 'medium', 'complex']:
-                metadata['complexity'] = complexity
-    except Exception:
-        # 如果提取失败，保持默认值
-        pass
 
-    return metadata
+def _save_results(path, records):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(records, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
+    tmp.replace(path)
 
 
 def parse_args():
     """解析命令行参数"""
-    parser = argparse.ArgumentParser(description='批量识别UML用例图')
+    parser = argparse.ArgumentParser(description='批量识别FlowChart')
     parser.add_argument(
         '--version',
         type=str,
@@ -90,7 +84,7 @@ def parse_args():
         '--output',
         type=str,
         default=None,
-        help='输出JSON文件路径（默认输出到outputs/recognition_results/uml/）'
+        help='输出JSON文件路径（默认输出到outputs/recognition_results/flowchart/）'
     )
     parser.add_argument(
         '--single',
@@ -103,12 +97,17 @@ def parse_args():
         action='store_true',
         help='启用流式输出模式（实时显示生成内容）'
     )
-    return parser.parse_args()
+    parser.add_argument("--resume", action="store_true",
+                        help="Reuse successful hybrid results from --output and retry failures")
+    args = parser.parse_args()
+    if args.resume and (not args.output or args.single):
+        parser.error("--resume requires batch mode and --output")
+    return args
 
 
-def recognize_single_uml(image_path: str, version: str = 'qwen3', streaming: bool = False) -> Dict:
+def recognize_single_flowchart(image_path: str, version: str = 'qwen3', streaming: bool = False) -> Dict:
     """
-    识别单张UML用例图
+    识别单张FlowChart
 
     Args:
         image_path: 图片路径
@@ -123,7 +122,7 @@ def recognize_single_uml(image_path: str, version: str = 'qwen3', streaming: boo
         raise FileNotFoundError(f"图片不存在: {image_path}")
 
     print(f"\n{'='*80}")
-    print(f"单图识别 - UML用例图")
+    print(f"单图识别 - FlowChart")
     print(f"{'='*80}")
     print(f"模型版本: {version.upper()}")
     print(f"图片路径: {image_path}")
@@ -137,8 +136,8 @@ def recognize_single_uml(image_path: str, version: str = 'qwen3', streaming: boo
     print(f"[设备] {model_info['device']}\n")
 
     # 识别
-    print(f"[识别中] 正在处理UML图...")
-    result = model.recognize_uml(str(image_path), streaming=streaming)
+    print(f"[识别中] 正在处理FlowChart...")
+    result = model.recognize_flowchart(str(image_path), streaming=streaming)
 
     # 添加元数据
     result['image_path'] = str(image_path)
@@ -158,19 +157,7 @@ def recognize_single_uml(image_path: str, version: str = 'qwen3', streaming: boo
         print(f"识别成功")
 
         # 尝试解析并显示简要信息
-        try:
-            desc = json.loads(result['description'])
-            print(f"\n参与者数量: {len(desc.get('actors', []))}")
-            print(f"用例数量: {len(desc.get('use_cases', []))}")
-            print(f"关系数量: {len(desc.get('relationships', []))}")
-
-            if desc.get('actors'):
-                print(f"\n参与者: {', '.join(desc.get('actors', []))}")
-            if desc.get('use_cases'):
-                use_cases = [uc.get('name', '') for uc in desc.get('use_cases', [])]
-                print(f"用例: {', '.join(use_cases[:3])}{'...' if len(use_cases) > 3 else ''}")
-        except:
-            print(f"\n描述: {result.get('description', '')[:200]}...")
+        _summary(result)
     else:
         print(f"识别失败: {result.get('error', '未知错误')}")
 
@@ -179,14 +166,15 @@ def recognize_single_uml(image_path: str, version: str = 'qwen3', streaming: boo
     return result
 
 
-def batch_recognize_uml(
+def batch_recognize_flowchart(
     image_folder: str,
     version: str = 'qwen3',
     output_file: str = None,
-    streaming: bool = False
+    streaming: bool = False,
+    resume: bool = False
 ) -> List[Dict]:
     """
-    批量识别文件夹中的所有UML用例图
+    批量识别文件夹中的所有FlowChart
 
     Args:
         image_folder: 图片文件夹路径
@@ -202,17 +190,15 @@ def batch_recognize_uml(
         raise FileNotFoundError(f"文件夹不存在: {image_folder}")
 
     # 获取所有图片文件（递归查找子文件夹，去重）
-    image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp']
-    image_files = set()
-    for ext in image_extensions:
-        image_files.update(image_folder.rglob(f"*{ext}"))
-        image_files.update(image_folder.rglob(f"*{ext.upper()}"))
-
-    image_files = sorted(list(image_files))
+    extensions = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+    image_files = sorted(p for p in image_folder.rglob("*")
+                         if p.is_file() and p.suffix.lower() in extensions)
+    if len({p.stem for p in image_files}) != len(image_files):
+        raise ValueError("Image stems must be unique for dataset matching")
     total_images = len(image_files)
 
     print(f"\n{'='*80}")
-    print(f"批量识别UML用例图")
+    print(f"批量识别FlowChart")
     print(f"{'='*80}")
     print(f"模型版本: {version.upper()}")
     print(f"图片文件夹: {image_folder}")
@@ -224,93 +210,60 @@ def batch_recognize_uml(
         return []
 
     # 初始化模型
-    print(f"[模型加载] 正在加载 {version.upper()} 视觉模型...")
-    model = VisionModel(version=version)
-    model_info = model.get_model_info()
-    print(f"[模型信息] {model_info['model_name']}")
-    print(f"[设备] {model_info['device']}\n")
-
-    # 批量识别
-    results = []
-    success_count = 0
-    fail_count = 0
-
-    for idx, image_path in enumerate(image_files, 1):
-        print(f"\n[{idx}/{total_images}] 处理: {image_path.name}")
-        print("-" * 70)
-
-        try:
-            # 直接调用VisionModel的recognize_uml方法
-            result = model.recognize_uml(str(image_path), streaming=streaming)
-
-            # 添加元数据
-            result['image_path'] = str(image_path)
-            result['image_name'] = image_path.name
-            result['model_version'] = version
-
-            # 提取并添加领域和复杂度信息
-            metadata = extract_metadata_from_path(image_path)
-            result['domain'] = metadata['domain']
-            result['complexity'] = metadata['complexity']
-
-            results.append(result)
-
-            if result.get('success', False):
-                success_count += 1
-                print(f"✓ 识别成功")
-
-                # 尝试解析并显示简要信息
-                try:
-                    desc = json.loads(result['description'])
-                    print(f"  参与者数量: {len(desc.get('actors', []))}")
-                    print(f"  用例数量: {len(desc.get('use_cases', []))}")
-                    print(f"  关系数量: {len(desc.get('relationships', []))}")
-                except:
-                    pass
-            else:
-                fail_count += 1
-                print(f"✗ 识别失败: {result.get('error', '未知错误')}")
-
-        except Exception as e:
-            fail_count += 1
-            print(f"✗ 处理失败: {str(e)}")
-
-            # 提取元数据
-            metadata = extract_metadata_from_path(image_path)
-
-            results.append({
-                'image_path': str(image_path),
-                'image_name': image_path.name,
-                'model_version': version,
-                'domain': metadata['domain'],
-                'complexity': metadata['complexity'],
-                'success': False,
-                'error': str(e)
-            })
-
-    # 确定输出路径
+    if resume and not output_file:
+        raise ValueError("Resume requires an output file")
     if output_file is None:
-        # 使用配置中的输出目录
-        path_cfg = get_path_config()
-        output_dir = path_cfg.UML_RECOGNITION_DIR
-        output_dir.mkdir(parents=True, exist_ok=True)
-
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = output_dir / f"uml_recognition_{version}_{timestamp}.json"
-    else:
-        output_file = Path(output_file)
-        output_file.parent.mkdir(parents=True, exist_ok=True)
+        output_file = get_path_config().FLOWCHART_RECOGNITION_DIR / f"flowchart_recognition_{version}_{timestamp}.json"
+    output_file = Path(output_file)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    records = {}
+    if resume and output_file.exists():
+        previous = json.loads(output_file.read_text(encoding="utf-8-sig"))
+        records = {item["image_name"]: item for item in previous}
+        if len(records) != len(previous) or records.keys() - {p.name for p in image_files}:
+            raise ValueError("Resume file contains duplicate or unrelated images")
 
-    # 保存结果
-    with open(output_file, 'w', encoding='utf-8') as f:
-        json.dump(results, f, ensure_ascii=False, indent=2)
+    model = None
+    pending = 0
+    try:
+        for idx, path in enumerate(image_files, 1):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            old = records.get(path.name, {})
+            if (old.get("success") and old.get("model_version", version) == version
+                    and old.get("image_sha256", digest) == digest):
+                try:
+                    _summary(old)
+                except (KeyError, ValueError, TypeError):
+                    pass  # Retry old schemas and malformed successful entries.
+                else:
+                    continue
+            if model is None:
+                model = VisionModel(version=version)
+            print(f"[{idx}/{total_images}] {path.name}")
+            try:
+                item = model.recognize_flowchart(str(path), streaming=streaming)
+            except Exception as exc:
+                item = {"success": False, "error": str(exc)}
+            item.update(image_path=str(path), image_name=path.name, model_version=version,
+                        image_sha256=digest, **extract_metadata_from_path(path))
+            records[path.name] = item
+            pending += 1
+            if item.get("success"):
+                _summary(item)
+            else:
+                print("Failed:", item.get("error"))
+            # Bound checkpoint write amplification on long runs.
+            if pending >= 10 or not output_file.exists():
+                _save_results(output_file, list(records.values()))
+                pending = 0
+    finally:
+        if pending:
+            _save_results(output_file, list(records.values()))
 
-    # 生成统计报告
-    print(f"\n{'='*80}")
-    print(f"统计报告")
-    print(f"{'='*80}")
-
-    # 按领域统计
+    results = [records[p.name] for p in image_files]
+    success_count = sum(bool(item.get("success")) for item in results)
+    fail_count = total_images - success_count
     domain_stats = {}
     overall_description_complete = 0
     overall_description_incomplete = 0
@@ -372,25 +325,26 @@ def main():
     args = parse_args()
 
     print("=" * 80)
-    print(" " * 25 + f"UML用例图识别系统")
+    print(" " * 25 + f"FlowChart识别系统")
     print("=" * 80)
     print(f"模型版本: {args.version.upper()}")
-    print(f"功能: 识别用例图中的元素和逻辑关系")
+    print(f"功能: 识别流程图中的节点和有向边")
     print(f"输出: 英文JSON格式结果")
     print("=" * 80 + "\n")
 
     try:
         # 单图识别模式
         if args.single:
-            result = recognize_single_uml(args.single, args.version, args.streaming)
+            result = recognize_single_flowchart(args.single, args.version, args.streaming)
 
             # 保存结果
             path_cfg = get_path_config()
-            output_dir = path_cfg.UML_RECOGNITION_DIR
+            output_dir = path_cfg.FLOWCHART_RECOGNITION_DIR
             output_dir.mkdir(parents=True, exist_ok=True)
 
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_file = output_dir / f"single_uml_{timestamp}.json"
+            output_file = Path(args.output) if args.output else output_dir / f"single_flowchart_{timestamp}.json"
+            output_file.parent.mkdir(parents=True, exist_ok=True)
 
             with open(output_file, 'w', encoding='utf-8') as f:
                 json.dump(result, f, ensure_ascii=False, indent=2)
@@ -405,16 +359,17 @@ def main():
             else:
                 # 使用配置中的默认测试目录
                 path_cfg = get_path_config()
-                image_folder = path_cfg.PLANT_UML_DIR
+                image_folder = path_cfg.FLOWCHART_IMAGES_DIR
                 print(f"[提示] 使用默认输入目录: {image_folder}")
                 print(f"[提示] 可使用 --input 参数指定其他目录\n")
 
             # 批量识别
-            results = batch_recognize_uml(
+            results = batch_recognize_flowchart(
                 image_folder=image_folder,
                 version=args.version,
                 output_file=args.output,
-                streaming=args.streaming
+                streaming=args.streaming,
+                resume=args.resume
             )
 
             # 展示部分结果示例

@@ -137,10 +137,10 @@ class MoEModel:
             根据简化的框架：
             - Text Expert: 1个，无需额外参数
             - Image Expert: 1个，无需额外参数
-            - UML Expert: 1个，无需额外参数
+            - FlowChart Expert: 1个，无需额外参数
             - General Expert: 1个，无需额外参数
         """
-        from src.experts import TextExpert, ImageExpert, UMLExpert, GeneralExpert
+        from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
 
         expert_type = routing_result.expert_type
         expert_path = routing_result.expert_path
@@ -151,8 +151,8 @@ class MoEModel:
         elif expert_type == 'image':
             return ImageExpert(lora_path=expert_path)
 
-        elif expert_type == 'uml':
-            return UMLExpert(lora_path=expert_path)
+        elif expert_type == 'flowchart':
+            return FlowChartExpert(lora_path=expert_path)
 
         elif expert_type == 'general':
             return GeneralExpert(lora_path=expert_path)
@@ -212,6 +212,6 @@ class MoEModel:
             return self.router.get_available_variants(expert_type)
         else:
             all_experts = []
-            for etype in ['text', 'image', 'uml', 'general']:
+            for etype in ['text', 'image', 'flowchart', 'general']:
                 all_experts.extend(self.router.get_available_variants(etype))
             return all_experts

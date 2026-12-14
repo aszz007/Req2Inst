@@ -13,14 +13,14 @@
     ├── lora_moe/
     │   ├── text_expert.png
     │   ├── image_expert.png
-    │   ├── uml_expert.png
+    │   ├── flowchart_expert.png
     │   └── general_expert.png
     ├── lora_single/
     │   └── unified_expert.png
     ├── p_tuning/
     │   ├── text_expert.png
     │   ├── image_expert.png
-    │   ├── uml_expert.png
+    │   ├── flowchart_expert.png
     │   └── general_expert.png
     ├── prompt_tuning/
     │   └── ...

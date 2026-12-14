@@ -1,6 +1,6 @@
 """
 数据预处理模块
-提供图像和UML转JSON的处理函数
+提供图像和FlowChart转JSON的处理函数
 """
 
 from .image_to_json import (
@@ -9,9 +9,9 @@ from .image_to_json import (
     get_vision_model,
 )
 
-from .uml_to_json import (
-    convert_uml_to_json,
-    batch_convert_umls,
+from .flowchart_to_json import (
+    convert_flowchart_to_json,
+    batch_convert_flowcharts,
 )
 
 __all__ = [
@@ -20,7 +20,7 @@ __all__ = [
     'batch_convert_images',
     'get_vision_model',
 
-    # UML处理
-    'convert_uml_to_json',
-    'batch_convert_umls',
+    # FlowChart处理
+    'convert_flowchart_to_json',
+    'batch_convert_flowcharts',
 ]

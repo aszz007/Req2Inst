@@ -5,7 +5,7 @@ Full Fine-tuning General Expert训练脚本（保守高质量策略）
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B
 方法：High-rank LoRA (rank=16) 保守高质量策略
-数据集：text + image + uml混合数据集
+数据集：text + image + flowchart混合数据集
 输出：checkpoints/full_finetuning/general_expert/
 
 训练策略（优先质量和稳定性）：
@@ -20,7 +20,7 @@ Full Fine-tuning General Expert训练脚本（保守高质量策略）
 样本覆盖率（混合数据集）：
   - Text: 约90%
   - Image: 100%
-  - UML: 约70%（超长样本截断）
+  - FlowChart: 约70%（超长样本截断）
   - 总体：约85%
 
 训练质量：相对理想配置损失5-10%（非常好）
@@ -82,8 +82,8 @@ def main():
     print(f"  - Batch Size: 2")
     print(f"  - Gradient Accumulation: 64 (有效batch=128)")
     print(f"  - 4bit量化: {args.use_4bit}")
-    print("数据来源: text + image + uml（混合数据集）")
-    print("说明：Text 90%, Image 100%, UML 70%覆盖")
+    print("数据来源: text + image + flowchart（混合数据集）")
+    print("说明：Text 90%, Image 100%, FlowChart 70%覆盖")
     print("预期：显存16-18GB，质量损失5-10%")
     print("=" * 80)
     print()

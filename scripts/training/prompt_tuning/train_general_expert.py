@@ -5,7 +5,7 @@ Prompt Tuning通用专家训练脚本
 环境：instruction_generator（transformers==4.57.0）
 基础模型：Qwen3-8B（默认）
 方法：Prompt Tuning（soft prompts / virtual tokens）
-数据集：text_dataset + image_dataset + uml_dataset（混合数据）
+数据集：text_dataset + image_dataset + flowchart_dataset（混合数据）
 输出：checkpoints/prompt_tuning/general_expert/
 
 对比实验说明：
@@ -142,9 +142,9 @@ def main():
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
-    print(f"  - 数据来源: text + image + uml")
+    print(f"  - 数据来源: text + image + flowchart")
     print()
-    print("注意：通用专家使用文本（全部）+ 图像（全部）+ UML（1500条）")
+    print("注意：通用专家使用文本（全部）+ 图像（全部）+ FlowChart（1500条）")
     print()
 
     logger.info("开始训练...")

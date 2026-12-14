@@ -1,17 +1,18 @@
 """
-众包指令自动生成脚本 - UML用例图版本
-基于UML用例图JSON数据批量生成众包业务逻辑实现指令
+众包指令自动生成脚本 - FlowChart版本
+基于FlowChart JSON数据批量生成众包业务逻辑实现指令
 
 优化要点:
-1. 专门处理UML用例图结构化数据
+1. 专门处理FlowChart结构化数据
 2. 数据清洗：移除无关position字段
-3. Few-shot学习：包含高质量UML示例
+3. Few-shot学习：包含高质量FlowChart示例
 4. 单条处理高质量：BATCH_SIZE=1
 5. ✨ 增强生成检测稳定性（支持长响应+瞬间生成）
 6. ✨ 修复刷新计数bug（每条后自动刷新）
 """
 
 import os
+from pathlib import Path
 import time
 import pandas as pd
 from selenium import webdriver
@@ -27,11 +28,11 @@ import json
 
 # ==================== 配置参数 ====================
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-DATASET_PATH = r"dataset/uml"
+DATASET_PATH = Path(__file__).resolve().parents[4] / "data/dataset/flowchart"
 GPT_URL = "https://sass-node1.chatshare.biz/"
 
 # ✨ 修改：单个CSV文件
-CSV_FILE = "uml_dataset.csv"
+CSV_FILE = "flowchart_dataset.csv"
 
 # ✨ 修改：优化批次参数
 BATCH_SIZE = 1  # 每批1条，质量优先
@@ -266,8 +267,8 @@ Things to Avoid: Do not use actor position values to determine business logic or
     }
 }
 
-# ✨ System Prompt (统一使用英文版本，参考uml_template.py)
-SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input UML Use Case Diagram structured data (JSON format), write an English task instruction for crowdsourcing workers.
+# ✨ System Prompt (统一使用英文版本，参考flowchart_template.py)
+SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input FlowChart structured data (JSON format), write an English task instruction for crowdsourcing workers.
 
 Core Principles:
 1. Data-Driven: Actor names and Use Case names in the instruction must strictly reference the original names from JSON source data. Do not omit, abbreviate, or rewrite.
@@ -294,9 +295,9 @@ CRITICAL RULES:
 Reference Example:
 {example}
 
-Please generate instructions for the following {count} UML use case diagram(s). Strictly follow the format below and do not add extra explanations:
+Please generate instructions for the following {count} FlowChart(s). Strictly follow the format below and do not add extra explanations:
 
-{uml_data}
+{flowchart_data}
 
 Output format (3 lines only):
 
@@ -459,7 +460,7 @@ class GPTAutomator:
 
     def clean_json_data(self, json_str):
         """
-        ✨ UML专用：移除position等无关视觉字段
+        ✨ FlowChart专用：移除position等无关视觉字段
         保留所有业务逻辑相关字段
         """
         try:
@@ -871,7 +872,7 @@ class GPTAutomator:
 
     def parse_instructions(self, response_text, expected_count):
         """
-        ✨ 修改：解析LLM回复,提取UML业务逻辑指令
+        ✨ 修改：解析LLM回复,提取FlowChart业务逻辑指令
         适配新的格式：【图像N】
         """
         instructions = []
@@ -992,36 +993,36 @@ class GPTAutomator:
 
         return False
 
-    def process_batch(self, uml_data_batch, start_idx):
+    def process_batch(self, flowchart_data_batch, start_idx):
         """
-        ✨ 优化：处理一批UML数据(1条)
+        ✨ 优化：处理一批FlowChart数据(1条)
         【核心改进】根据Header识别领域，动态选择Few-shot示例
         检测生成错误并自动重试
         【新增】返回是否发生重试的标志
         """
         print(f"\n{'=' * 60}")
-        print(f"处理第 {start_idx + 1}-{start_idx + len(uml_data_batch)} 条UML数据")
+        print(f"处理第 {start_idx + 1}-{start_idx + len(flowchart_data_batch)} 条FlowChart数据")
         print(f"{'=' * 60}")
 
         # ✨ 核心改进：识别领域并选择示例
-        first_header = uml_data_batch[0][0] if uml_data_batch else ""
+        first_header = flowchart_data_batch[0][0] if flowchart_data_batch else ""
         domain = self.extract_domain_from_header(first_header)
         example_text = self.get_example_for_domain(domain)
 
         print(f"  🏷️ 识别领域: {domain}")
         print(f"  📝 使用示例: {domain} 领域\n")
 
-        # ✨ 构建UML数据文本（清洗后）
+        # ✨ 构建FlowChart数据文本（清洗后）
         data_text = ""
-        for i, (header, description) in enumerate(uml_data_batch, 1):
+        for i, (header, description) in enumerate(flowchart_data_batch, 1):
             # 清洗JSON数据（移除position等无关字段）
             cleaned_json = self.clean_json_data(description)
-            data_text += f"{i}. [UML Diagram: {header}]\n{cleaned_json}\n\n"
+            data_text += f"{i}. [FlowChart Diagram: {header}]\n{cleaned_json}\n\n"
 
         prompt = SYSTEM_PROMPT.format(
             example=example_text,  # ✨ 使用领域匹配的示例
-            count=len(uml_data_batch),
-            uml_data=data_text
+            count=len(flowchart_data_batch),
+            flowchart_data=data_text
         )
 
         # ✨ 最大重试次数
@@ -1043,10 +1044,10 @@ class GPTAutomator:
                     continue
                 else:
                     self.error_log.append({
-                        'range': f"{start_idx + 1}-{start_idx + len(uml_data_batch)}",
+                        'range': f"{start_idx + 1}-{start_idx + len(flowchart_data_batch)}",
                         'error': '发送失败'
                     })
-                    return [None] * len(uml_data_batch), retry_happened
+                    return [None] * len(flowchart_data_batch), retry_happened
 
             # 等待响应完成
             if not self.wait_for_response_complete():
@@ -1054,10 +1055,10 @@ class GPTAutomator:
                     continue
                 else:
                     self.error_log.append({
-                        'range': f"{start_idx + 1}-{start_idx + len(uml_data_batch)}",
+                        'range': f"{start_idx + 1}-{start_idx + len(flowchart_data_batch)}",
                         'error': '等待超时'
                     })
-                    return [None] * len(uml_data_batch), retry_happened
+                    return [None] * len(flowchart_data_batch), retry_happened
 
             # 提取响应
             response = self.extract_response()
@@ -1085,22 +1086,22 @@ class GPTAutomator:
                 else:
                     print(f"  ✗ 已达到最大重试次数({max_retries}),放弃本批次")
                     self.error_log.append({
-                        'range': f"{start_idx + 1}-{start_idx + len(uml_data_batch)}",
+                        'range': f"{start_idx + 1}-{start_idx + len(flowchart_data_batch)}",
                         'error': f'生成错误(重试{max_retries}次后失败)'
                     })
-                    return [None] * len(uml_data_batch), retry_happened
+                    return [None] * len(flowchart_data_batch), retry_happened
             else:
                 print(f"  ✓ 响应正常,准备解析")
                 break
 
         # 解析指令
-        instructions = self.parse_instructions(response, len(uml_data_batch))
+        instructions = self.parse_instructions(response, len(flowchart_data_batch))
 
-        if len(instructions) != len(uml_data_batch):
-            print(f"  ⚠ 警告: 期望{len(uml_data_batch)}条,实际{len(instructions)}条")
-            while len(instructions) < len(uml_data_batch):
+        if len(instructions) != len(flowchart_data_batch):
+            print(f"  ⚠ 警告: 期望{len(flowchart_data_batch)}条,实际{len(instructions)}条")
+            while len(instructions) < len(flowchart_data_batch):
                 instructions.append(None)
-            instructions = instructions[:len(uml_data_batch)]
+            instructions = instructions[:len(flowchart_data_batch)]
 
         return instructions, retry_happened
 
@@ -1139,7 +1140,7 @@ class GPTAutomator:
 
     def process_file(self, csv_path):
         """
-        ✨✨ 修复：处理UML数据CSV文件
+        ✨✨ 修复：处理FlowChart数据CSV文件
         【关键修复】正确处理刷新计数，避免对话过长
         """
         print(f"\n{'#' * 60}")
@@ -1225,7 +1226,7 @@ class GPTAutomator:
             df = df.loc[selected_indices].reset_index(drop=True)
             total_rows = len(df)
 
-        print(f"总计需处理: {total_rows} 条UML数据\n")
+        print(f"总计需处理: {total_rows} 条FlowChart数据\n")
         print(f"刷新策略: 每{REFRESH_INTERVAL}条数据（{REFRESH_INTERVAL//BATCH_SIZE}批）或发生重试后刷新对话\n")
 
         for i in range(0, total_rows, BATCH_SIZE):
@@ -1265,7 +1266,7 @@ class GPTAutomator:
 
         df.to_csv(csv_path, index=False, encoding='utf-8-sig')
         print(f"\n✓ 文件处理完成: {os.path.basename(csv_path)}")
-        print(f"  已处理 {total_rows} 条UML数据\n")
+        print(f"  已处理 {total_rows} 条FlowChart数据\n")
 
         return total_rows
 
@@ -1273,7 +1274,7 @@ class GPTAutomator:
         """主运行函数"""
         start_time = datetime.now()
         print(f"\n{'=' * 60}")
-        print(f"{'批量UML业务逻辑指令生成系统':^60}")
+        print(f"{'批量FlowChart业务逻辑指令生成系统':^60}")
         print(f"{'=' * 60}")
         print(f"开始时间: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"模式: {'测试模式 (每领域1条,共10条)' if self.test_mode else '完整模式'}")
@@ -1301,7 +1302,7 @@ class GPTAutomator:
             print(f"{'=' * 60}")
             print(f"结束时间: {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
             print(f"耗时: {duration}")
-            print(f"总计处理: {total_processed} 条UML数据")
+            print(f"总计处理: {total_processed} 条FlowChart数据")
             print(f"成功: {total_processed - len(self.error_log)} 条")
             print(f"失败: {len(self.error_log)} 条")
 

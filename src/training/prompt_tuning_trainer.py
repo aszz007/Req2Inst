@@ -2,18 +2,18 @@
 Prompt Tuning训练器 - Prompt Tuning方法的训练实现（对比实验）
 
 功能：
-  - 支持四种专家类型（text, image, uml, general）
+  - 支持四种专家类型（text, image, flowchart, general）
   - 可选4bit量化训练
   - Prompt Tuning配置（soft prompts / virtual tokens）
   - 继承BaseTrainer的全部训练优化策略：
       - RTX 4090自动检测与优化
       - 自适应早停机制（patience根据专家类型和数据量）
       - Cosine学习率调度 + Warmup
-      - 步级验证策略（UML每30步，其他每50步）
+      - 步级验证策略（FlowChart每30步，其他每50步）
       - 训练曲线可视化
       - 梯度检查点
       - 权重衰减
-  - 长序列专家优化（UML和General）：
+  - 长序列专家优化（FlowChart和General）：
       - 更小的batch size（2 vs 4）以避免OOM
       - 更多的梯度累积步数（8 vs 4）保持有效batch size
       - 较少的dataloader workers（4 vs 8）节省内存
@@ -62,7 +62,7 @@ class PromptTuningTrainer(BaseTrainer):
         初始化Prompt Tuning训练器
 
         Args:
-            expert_type: 专家类型（'text', 'image', 'uml', 'general'）
+            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/prompt_tuning/{expert_type}_expert/）
             use_4bit: 是否使用4bit量化训练
@@ -112,7 +112,7 @@ class PromptTuningTrainer(BaseTrainer):
 
         保守配置以避免OOM（Prompt Tuning需要存储virtual tokens梯度）：
         - Image/Text: batch=2, grad_accum=64
-        - UML: batch=1, grad_accum=128
+        - FlowChart: batch=1, grad_accum=128
         - General: batch=1, grad_accum=128
 
         保持有效batch=128以保证训练稳定性
@@ -123,7 +123,7 @@ class PromptTuningTrainer(BaseTrainer):
         if self.use_rtx4090_optimization:
             if self.expert_type in ['image', 'text']:
                 return 2, 64
-            elif self.expert_type in ['uml', 'general']:
+            elif self.expert_type in ['flowchart', 'general']:
                 return 1, 128
             else:
                 return 1, 128
@@ -168,7 +168,7 @@ class PromptTuningTrainer(BaseTrainer):
             logger.info(f"初始化方式: RANDOM")
             logger.info("=" * 80)
 
-            if self.expert_type in ['uml', 'general']:
+            if self.expert_type in ['flowchart', 'general']:
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
                     logger.info(f"已清理GPU缓存（{self.expert_type}专家长序列优化）")
