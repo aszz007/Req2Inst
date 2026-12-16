@@ -1,6 +1,6 @@
 {
   "release_tag": "v1.0.0",
-  "latest_release_tag": "v1.0.1",
+  "latest_release_tag": "v1.0.2",
   "repository": "https://github.com/aszz007/Req2Inst",
   "release_url": "https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0",
   "releases": [
@@ -13,6 +13,11 @@
       "tag": "v1.0.1",
       "url": "https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1",
       "description": "Incremental release adding Round 1 BF16 budget-matched controls (4ep & 8ep), split historical R2C8DirectVLM cache, Round 1 BF16 expert-branch source-isolated Set-Ranker (R06), and 1,500 historical PlantUML use-case PNGs."
+    },
+    {
+      "tag": "v1.0.2",
+      "url": "https://github.com/aszz007/Req2Inst/releases/tag/v1.0.2",
+      "description": "Incremental release adding the standalone Round 1 BF16 RoutingDev per-sample prediction cache for matched_specific_8ep (Batch=1 development control; preserves all v1.0.0 and v1.0.1 archives unchanged)."
     }
   ],
   "artifacts": [
@@ -207,8 +212,8 @@
       "file_size": 911239962,
       "sha256": "3afbd83f132dd39d3839b8c1ebefa6e4aa30d090cdfe1d6fd1dee94445a93709",
       "extraction_path": "checkpoints/round1_bf16",
-      "dependencies": "Qwen/Qwen3-8B (BF16); includes r2c8_matched_specific_8ep.json recipe and adapter_metadata.json",
-      "known_gaps": "4 attention projections only; RoutingDev Batch=1 retest predictions ('matched_specific_8ep') were not bundled in v1.0.0/caches-round1-bf16.zip; no independent Test run.",
+      "dependencies": "Qwen/Qwen3-8B (BF16); includes r2c8_matched_specific_8ep.json recipe and adapter_metadata.json. Corresponding RoutingDev Batch=1 per-sample predictions are NOT in v1.0.0/caches-round1-bf16.zip and are published separately at https://github.com/aszz007/Req2Inst/releases/download/v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip",
+      "known_gaps": "4 attention projections only; older v1.0.0/caches-round1-bf16.zip does not contain matched_specific_8ep predictions (use v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip instead); RoutingDev development control only (no independent Test run).",
       "related_script": "scripts/evaluation/experiments/exp10_weighted_output.py",
       "related_config": "config/experiments_catalog.json"
     },
@@ -265,6 +270,24 @@
       "known_gaps": "0/1,500 historical .puml source files exist because generate_plantuml_usecases.py unlinked each .puml immediately after successful PNG rendering.",
       "related_script": "scripts/preprocessing/generate_plantuml_usecases.py",
       "related_config": "datasets/README.md"
+    },
+    {
+      "artifact_name": "caches-round1-bf16-matched-specific-8ep-routingdev.zip",
+      "release_tag": "v1.0.2",
+      "group": "caches",
+      "experiment_id": "Round1-BF16-MatchedSpecific8ep-RoutingDev",
+      "method": "Round 1 BF16 RoutingDev unmodified per-sample predictions (497 rows) and provenance (Binding.json, Seal.json, Resources.json, r2c8_matched_specific_8ep.json, CACHE_VERSION_NOTE.json) for matched_specific_8ep (LoRA Budget-Matched r=256, alpha=512, q/k/v/o_proj, domain-specific templates, 8 epochs / 1992 steps, training effective batch 16, greedy inference Batch=1); RoutingDev development control only — MUST NOT replace main-paper independent Test results",
+      "dataset_version": "Req2Inst-v1 (B3-Shared-v1 source-isolated RoutingDev)",
+      "split": "RoutingDev 497 (247 Text, 100 Image, 150 FlowChart; 267 source groups; development partition, not independent Test)",
+      "model_or_checkpoint": "Qwen/Qwen3-8B (BF16) + v1.0.1/adapters-round1-bf16-matched-specific-8ep.zip (adapter_model.safetensors SHA-256 58105aa0d156f506fbc4d4bbaafe0a3213a40e81089b3704cd73c0db6e907e2a)",
+      "download_url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip",
+      "file_size": 211950,
+      "sha256": "df31349ece4e261edbe809323bc0b4b694e03fe70baaa041122f757ec782f4cd",
+      "extraction_path": "outputs/artifacts/round1_bf16_matched_specific_8ep_routingdev",
+      "dependencies": "Pairs with v1.0.1/adapters-round1-bf16-matched-specific-8ep.zip; kept separate from v1.0.0/caches-round1-bf16.zip (which does not include matched_specific_8ep) so all v1.0.0/v1.0.1 archives remain unchanged.",
+      "known_gaps": "Development-side RoutingDev Batch=1 control only (no independent Test run); must not be substituted for main-paper independent Test evaluations.",
+      "related_script": "scripts/evaluation/experiments/exp10_weighted_output.py",
+      "related_config": "config/experiments_catalog.json"
     }
   ]
 }

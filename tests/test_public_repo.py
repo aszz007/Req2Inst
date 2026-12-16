@@ -579,15 +579,18 @@ class PublicRepoVerificationTest(unittest.TestCase):
     def test_artifact_manifest_schema(self):
         manifest = json.loads((REPO_ROOT / "artifacts" / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["release_tag"], "v1.0.0")
-        self.assertEqual(manifest["latest_release_tag"], "v1.0.1")
+        self.assertEqual(manifest["latest_release_tag"], "v1.0.2")
         release_tags = {r["tag"] for r in manifest.get("releases", [])}
-        self.assertEqual(release_tags, {"v1.0.0", "v1.0.1"})
+        self.assertEqual(release_tags, {"v1.0.0", "v1.0.1", "v1.0.2"})
         artifacts = manifest["artifacts"]
-        self.assertEqual(len(artifacts), 15)
+        self.assertEqual(len(artifacts), 16)
         v100_items = [a for a in artifacts if a.get("release_tag") == "v1.0.0"]
         v101_items = [a for a in artifacts if a.get("release_tag") == "v1.0.1"]
+        v102_items = [a for a in artifacts if a.get("release_tag") == "v1.0.2"]
         self.assertEqual(len(v100_items), 10)
         self.assertEqual(len(v101_items), 5)
+        self.assertEqual(len(v102_items), 1)
+        self.assertEqual(v102_items[0]["artifact_name"], "caches-round1-bf16-matched-specific-8ep-routingdev.zip")
         groups = {a["group"] for a in artifacts}
         self.assertEqual(groups, {"caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical"})
         for item in artifacts:

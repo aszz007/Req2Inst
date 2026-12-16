@@ -123,7 +123,8 @@
         "v1.0.0/adapters-round1-bf16-experts-router.zip",
         "v1.0.1/adapters-round1-bf16-matched-4ep.zip",
         "v1.0.1/adapters-round1-bf16-matched-specific-8ep.zip",
-        "v1.0.1/router-round1-bf16-setranker-source-isolated.zip"
+        "v1.0.1/router-round1-bf16-setranker-source-isolated.zip",
+        "v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip"
       ],
       "methods": [
         "HardDomain",
@@ -140,7 +141,7 @@
         "single (r=64, 4ep unified)",
         "modality (r=64, 4ep modality-ID)",
         "matched (r=256, 4ep unified; in caches-round1-bf16.zip)",
-        "matched_specific_8ep (r=256, 8ep domain-specific; RoutingDev Batch=1 retest not bundled in v1.0.0 cache)",
+        "matched_specific_8ep (r=256, 8ep domain-specific, training effective batch 16; RoutingDev Batch=1 per-sample predictions published separately in v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip, not in v1.0.0/caches-round1-bf16.zip; development control, not independent Test)",
         "DirectVLM",
         "ZeroShotJSON",
         "MoA"

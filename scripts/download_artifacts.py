@@ -74,7 +74,7 @@ def main() -> int:
         default=None,
         help="Download all artifacts in a group",
     )
-    parser.add_argument("--release", default=None, help="Filter artifacts by release tag (e.g., v1.0.0 or v1.0.1)")
+    parser.add_argument("--release", default=None, help="Filter artifacts by release tag (e.g., v1.0.0, v1.0.1, or v1.0.2)")
     parser.add_argument("--artifact", action="append", default=[], help="Specific artifact name(s) to download")
     parser.add_argument("--no-extract", action="store_true", help="Download and verify SHA-256 without extracting")
     parser.add_argument("--keep-archives", action="store_true", help="Keep downloaded ZIP archives after extraction")
