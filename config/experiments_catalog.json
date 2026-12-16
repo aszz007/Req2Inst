@@ -115,28 +115,44 @@
       ]
     },
     "round1_bf16_dev": {
-      "description": "Secondary BF16 unquantized suite on source-isolated RoutingDev (n=497, 267 source groups), including leak-free MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit) and cross64/Tier 2/Tier 3 fusion.",
+      "description": "Secondary BF16 unquantized suite on source-isolated RoutingDev (n=497, 267 source groups; development partition, not independent Test), including leak-free MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit), expert-branch source-isolated Set-Ranker (R06), Budget-Matched r=256 controls (4ep unified & 8ep domain-specific), and cross64/Tier 2/Tier 3 fusion.",
       "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py",
       "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite round1_bf16",
+      "release_assets": [
+        "v1.0.0/caches-round1-bf16.zip",
+        "v1.0.0/adapters-round1-bf16-experts-router.zip",
+        "v1.0.1/adapters-round1-bf16-matched-4ep.zip",
+        "v1.0.1/adapters-round1-bf16-matched-specific-8ep.zip",
+        "v1.0.1/router-round1-bf16-setranker-source-isolated.zip"
+      ],
       "methods": [
         "HardDomain",
         "MLP Top-1",
         "MLP Top-2 Equal Logit",
         "MLP Top-2 Weighted Logit",
-        "cross64 Top-1",
+        "cross64 Top-1 (expert branch source_isolated OOF)",
         "A0 Weighted Logit",
         "A1-equal",
         "A1",
         "A1GS",
         "Beam-A1S (Tier 2)",
         "FB-Whole-MBR (Tier 3)",
-        "single",
-        "modality",
-        "matched (r=256, 8ep)",
+        "single (r=64, 4ep unified)",
+        "modality (r=64, 4ep modality-ID)",
+        "matched (r=256, 4ep unified; in caches-round1-bf16.zip)",
+        "matched_specific_8ep (r=256, 8ep domain-specific; RoutingDev Batch=1 retest not bundled in v1.0.0 cache)",
         "DirectVLM",
         "ZeroShotJSON",
         "MoA"
       ]
+    },
+    "historical_direct_vlm_and_diagrams": {
+      "description": "Historical Exp2 visual cohort Direct VLM baseline (Image 100, FlowChart 150, General visual-only 232 = 94 Image + 138 FlowChart across 460 unique visual assets; NOT the new 497 split) paired with the 1,500 historical project-generated PlantUML use-case PNGs (v0-historical-usecase-png, byte-disjoint from the 1,500 swimlane activity diagrams in datasets/flowcharts/).",
+      "release_assets": [
+        "v1.0.1/caches-r2c8-direct-vlm-historical.zip",
+        "v1.0.1/dataset-historical-usecase-diagrams.zip"
+      ],
+      "reconstruct_coco_script": "scripts/preprocessing/download_coco_images.py"
     },
     "legacy_exp1_to_exp10": {
       "description": "Original manuscript experiment suite caches retained for forensic traceability (Exp1 grouped Text n=279; Exp2/Exp3 n=248/100/150/498; Exp4 LoRA HP; Exp5 Data Efficiency; Exp6 Few-Shot; Exp7 FlowChart HP; Exp10 MLP Phase 1).",
@@ -161,6 +177,8 @@
       "raters": 11,
       "instances": 100,
       "dimensions": ["Clarity", "Completeness", "Usability"],
+      "converter_script": "scripts/evaluation/convert_human_eval_excel.py",
+      "field_mapping_example": "config/human_eval_field_mapping.example.json",
       "stats_script": "scripts/evaluation/human_eval_stats.py"
     }
   }

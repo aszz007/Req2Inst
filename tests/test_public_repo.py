@@ -6,7 +6,9 @@ import csv
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 import numpy as np
 import torch
@@ -18,8 +20,13 @@ from config.settings import (
     get_router_config,
     get_training_config,
 )
+from scripts.evaluation.convert_human_eval_excel import (
+    convert_long_table,
+    convert_wide_workbooks,
+    read_table_rows,
+)
 from scripts.evaluation.experiments.exp10_weighted_output import equal_top2_routes, top2_routes
-from scripts.evaluation.human_eval_stats import krippendorff_ordinal_alpha, paired_wilcoxon
+from scripts.evaluation.human_eval_stats import analyze_json_input, krippendorff_ordinal_alpha, paired_wilcoxon
 from scripts.evaluation.recompute_from_caches import summarize_binary
 from scripts.evaluation.verify_splits import verify_all
 from src.baselines.inference_utils import (
@@ -47,6 +54,66 @@ def _write_synthetic_splits(path: Path, rows: list[dict[str, str]]) -> Path:
         writer = csv.DictWriter(handle, fieldnames=["row_id", "domain", "source_id", "group_id", "split"])
         writer.writeheader()
         writer.writerows(rows)
+    return path
+
+
+def _write_minimal_xlsx(path: Path, sheet_name: str, rows: list[list[object]]) -> Path:
+    """Write a minimal valid OOXML .xlsx file using only Python stdlib (synthetic test helper)."""
+    def _col_ref(idx: int) -> str:
+        out = ""
+        n = idx + 1
+        while n > 0:
+            n, rem = divmod(n - 1, 26)
+            out = chr(65 + rem) + out
+        return out
+
+    row_xml_parts = []
+    for r_idx, row in enumerate(rows, start=1):
+        cells = []
+        for c_idx, val in enumerate(row):
+            if val is None:
+                continue
+            ref = f"{_col_ref(c_idx)}{r_idx}"
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                cells.append(f'<c r="{ref}"><v>{val}</v></c>')
+            else:
+                cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{xml_escape(str(val))}</t></is></c>')
+        row_xml_parts.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(row_xml_parts)}</sheetData></worksheet>'
+    )
+    wb_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<sheets><sheet name="{xml_escape(sheet_name)}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/></Relationships>'
+    )
+    ct_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '</Types>'
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", ct_xml)
+        zf.writestr("xl/workbook.xml", wb_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
     return path
 
 
@@ -401,16 +468,132 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual(w["n_raters"], 11)
         self.assertLess(w["two_sided_p"], 0.01)
 
+    def test_human_eval_excel_converter_synthetic_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # 1. Synthetic long-format .xlsx with extra PII-like columns that MUST be dropped
+            long_rows = [
+                ["rater_id", "method", "item_id", "dimension", "score", "contact_email", "submitted_at", "region"],
+            ]
+            methods = ["Req2Inst", "LoRA (Task-Specific)"]
+            dims = ["Clarity", "Completeness", "Usability"]
+            raters = ["synthetic_person_B", "synthetic_person_A", "synthetic_person_C"]
+            items = ["item_001", "item_002"]
+            # Reverse order for second method to verify identical canonical rater ordering is enforced
+            for m_idx, method in enumerate(methods):
+                r_iter = list(reversed(raters)) if m_idx == 1 else raters
+                for r in r_iter:
+                    base = 4.0 if method == "Req2Inst" else 3.0
+                    offset = {"synthetic_person_B": 0.5, "synthetic_person_A": 0.0, "synthetic_person_C": 1.0}[r]
+                    for it in items:
+                        for d in dims:
+                            score = min(5.0, base + offset)
+                            long_rows.append([r, method, it, d, score, f"{r}@example.invalid", "2026-01-01", "RegionX"])
+
+            xlsx_long = _write_minimal_xlsx(tmp_path / "synthetic_long.xlsx", "Ratings", long_rows)
+            parsed_long = read_table_rows(xlsx_long, sheet="Ratings")
+            payload = convert_long_table(parsed_long, reference_method="Req2Inst")
+
+            # Verify strict anonymization: zero raw respondent strings or dropped metadata in serialized JSON
+            serialized = json.dumps(payload)
+            self.assertNotIn("example.invalid", serialized)
+            self.assertNotIn("synthetic_person_", serialized)
+            self.assertNotIn("RegionX", serialized)
+            self.assertEqual(payload["dropped_non_allowlisted_columns"], 3)
+            self.assertEqual(payload["rater_ids"], ["rater_01", "rater_02", "rater_03"])
+            # Rater order must match first-seen order [B (+0.5), A (+0.0), C (+1.0)] for BOTH methods
+            self.assertEqual(payload["rater_means"]["Req2Inst"]["Clarity"], [4.5, 4.0, 5.0])
+            self.assertEqual(payload["rater_means"]["LoRA (Task-Specific)"]["Clarity"], [3.5, 3.0, 4.0])
+
+            # Feed directly into human_eval_stats.py
+            stats = analyze_json_input(payload)
+            self.assertIn("Req2Inst_vs_LoRA (Task-Specific)", stats["wilcoxon_tests"])
+            self.assertEqual(set(stats["krippendorff_ordinal_alpha"].keys()), set(dims))
+
+            # 2. Synthetic wide-format .xlsx workbooks via example field mapping
+            mapping = json.loads(
+                (REPO_ROOT / "config" / "human_eval_field_mapping.example.json").read_text(encoding="utf-8")
+            )
+            rm_xlsx = _write_minimal_xlsx(
+                tmp_path / "synthetic_rater_means.xlsx",
+                "Means",
+                [
+                    [
+                        "anonymous_rater_id", "contact_email", "region",
+                        "template_clarity", "template_completeness", "template_usability",
+                        "zeroshot_clarity", "zeroshot_completeness", "zeroshot_usability",
+                        "lora_ts_clarity", "lora_ts_completeness", "lora_ts_usability",
+                        "req2inst_clarity", "req2inst_completeness", "req2inst_usability",
+                    ],
+                    ["P1", "drop1@example.invalid", "R1", 3.0, 2.8, 2.7, 3.6, 3.5, 3.4, 4.1, 4.0, 3.9, 4.6, 4.5, 4.5],
+                    ["P2", "drop2@example.invalid", "R2", 3.2, 2.9, 2.8, 3.7, 3.6, 3.5, 4.2, 4.1, 4.0, 4.7, 4.6, 4.6],
+                ],
+            )
+            k_xlsx = _write_minimal_xlsx(
+                tmp_path / "synthetic_krip.xlsx",
+                "Items",
+                [
+                    ["anonymous_rater_id", "item_id", "Clarity", "Completeness", "Usability", "notes"],
+                    ["P1", "item_01", 5, 4, 5, "drop-note"],
+                    ["P1", "item_02", 4, 5, 4, "drop-note"],
+                    ["P2", "item_01", 5, 5, 5, "drop-note"],
+                    ["P2", "item_02", 4, 4, 4, "drop-note"],
+                ],
+            )
+            wide_payload = convert_wide_workbooks(
+                read_table_rows(rm_xlsx, sheet="Means"),
+                mapping,
+                krippendorff_rows=read_table_rows(k_xlsx, sheet="Items"),
+            )
+            wide_text = json.dumps(wide_payload)
+            self.assertNotIn("example.invalid", wide_text)
+            self.assertNotIn("drop-note", wide_text)
+            self.assertEqual(wide_payload["rater_ids"], ["rater_01", "rater_02"])
+            self.assertEqual(wide_payload["dropped_non_allowlisted_columns"], {"rater_means_sheet": 2, "krippendorff_sheet": 1})
+            wide_stats = analyze_json_input(wide_payload)
+            self.assertEqual(len(wide_stats["method_summary"]), 4)
+
+            # 3. Validation checks: invalid dimension, missing score, out-of-range score, duplicate row
+            bad_dim = [dict(parsed_long[0], dimension="Fluency")]
+            with self.assertRaises(ValueError):
+                convert_long_table(bad_dim)
+
+            bad_missing = [dict(parsed_long[0], score=None)] + list(parsed_long[1:])
+            with self.assertRaises(ValueError):
+                convert_long_table(bad_missing)
+
+            bad_range = [dict(parsed_long[0], score=6.0)] + list(parsed_long[1:])
+            with self.assertRaises(ValueError):
+                convert_long_table(bad_range)
+
+            dup_rows = list(parsed_long) + [dict(parsed_long[0])]
+            with self.assertRaises(ValueError):
+                convert_long_table(dup_rows)
+
+            # Duplicate rater in wide sheet
+            dup_wide = read_table_rows(rm_xlsx, sheet="Means")
+            dup_wide.append(dict(dup_wide[0]))
+            with self.assertRaises(ValueError):
+                convert_wide_workbooks(dup_wide, mapping)
+
     def test_artifact_manifest_schema(self):
         manifest = json.loads((REPO_ROOT / "artifacts" / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["release_tag"], "v1.0.0")
+        self.assertEqual(manifest["latest_release_tag"], "v1.0.1")
+        release_tags = {r["tag"] for r in manifest.get("releases", [])}
+        self.assertEqual(release_tags, {"v1.0.0", "v1.0.1"})
         artifacts = manifest["artifacts"]
-        self.assertEqual(len(artifacts), 10)
+        self.assertEqual(len(artifacts), 15)
+        v100_items = [a for a in artifacts if a.get("release_tag") == "v1.0.0"]
+        v101_items = [a for a in artifacts if a.get("release_tag") == "v1.0.1"]
+        self.assertEqual(len(v100_items), 10)
+        self.assertEqual(len(v101_items), 5)
         groups = {a["group"] for a in artifacts}
-        self.assertEqual(groups, {"caches", "adapters-v4", "adapters-legacy", "adapters-bf16"})
+        self.assertEqual(groups, {"caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical"})
         for item in artifacts:
+            tag = item["release_tag"]
             self.assertTrue(
-                item["download_url"].startswith("https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/")
+                item["download_url"].startswith(f"https://github.com/aszz007/Req2Inst/releases/download/{tag}/")
             )
             self.assertEqual(len(item["sha256"]), 64)
             self.assertGreater(item["file_size"], 0)

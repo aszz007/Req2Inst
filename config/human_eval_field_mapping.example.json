@@ -1,0 +1,50 @@
+{
+  "description": "Offline allow-list field mapping template for scripts/evaluation/convert_human_eval_excel.py (synthetic example headers only). All columns outside this allow-list (such as timestamps, contact fields, regions, or free-text remarks) are dropped and never written to the output JSON.",
+  "reference_method": "Req2Inst",
+  "dimensions": [
+    "Clarity",
+    "Completeness",
+    "Usability"
+  ],
+  "long_format_columns": {
+    "rater_id": "rater_id",
+    "method": "method",
+    "item_id": "item_id",
+    "dimension": "dimension",
+    "score": "score"
+  },
+  "rater_means_sheet": {
+    "rater_id_column": "anonymous_rater_id",
+    "method_dimension_columns": {
+      "Template Filling": {
+        "Clarity": "template_clarity",
+        "Completeness": "template_completeness",
+        "Usability": "template_usability"
+      },
+      "Zero-shot LLM": {
+        "Clarity": "zeroshot_clarity",
+        "Completeness": "zeroshot_completeness",
+        "Usability": "zeroshot_usability"
+      },
+      "LoRA (Task-Specific)": {
+        "Clarity": "lora_ts_clarity",
+        "Completeness": "lora_ts_completeness",
+        "Usability": "lora_ts_usability"
+      },
+      "Req2Inst": {
+        "Clarity": "req2inst_clarity",
+        "Completeness": "req2inst_completeness",
+        "Usability": "req2inst_usability"
+      }
+    }
+  },
+  "krippendorff_sheet": {
+    "rater_id_column": "anonymous_rater_id",
+    "item_id_column": "item_id",
+    "dimension_columns": {
+      "Clarity": "Clarity",
+      "Completeness": "Completeness",
+      "Usability": "Usability"
+    }
+  }
+}

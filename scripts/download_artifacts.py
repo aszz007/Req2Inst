@@ -70,10 +70,11 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="List available artifacts and sizes")
     parser.add_argument(
         "--group",
-        choices=("caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "all"),
+        choices=("caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical", "all"),
         default=None,
         help="Download all artifacts in a group",
     )
+    parser.add_argument("--release", default=None, help="Filter artifacts by release tag (e.g., v1.0.0 or v1.0.1)")
     parser.add_argument("--artifact", action="append", default=[], help="Specific artifact name(s) to download")
     parser.add_argument("--no-extract", action="store_true", help="Download and verify SHA-256 without extracting")
     parser.add_argument("--keep-archives", action="store_true", help="Keep downloaded ZIP archives after extraction")
@@ -83,18 +84,30 @@ def main() -> int:
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     artifacts = manifest["artifacts"]
 
-    if args.list or (args.group is None and not args.artifact):
-        print(f"Release {manifest['release_tag']} ({manifest['release_url']}):\n")
-        print(f"{'Group':<16} {'Size (MB)':>10}  {'Artifact Name':<44} {'Extraction Path'}")
-        print("-" * 105)
+    if args.list or (args.group is None and not args.artifact and args.release is None):
+        tags = manifest.get("releases", [{"tag": manifest["release_tag"], "url": manifest["release_url"]}])
+        for rel in tags:
+            print(f"Release {rel['tag']} ({rel['url']})")
+        print()
+        print(f"{'Release':<8} {'Group':<20} {'Size (MB)':>10}  {'Artifact Name':<48} {'Extraction Path'}")
+        print("-" * 124)
         for item in artifacts:
+            tag = item.get("release_tag", manifest["release_tag"])
             mb = item["file_size"] / (1024 * 1024)
-            print(f"{item['group']:<16} {mb:>10.2f}  {item['artifact_name']:<44} {item['extraction_path']}")
+            print(f"{tag:<8} {item['group']:<20} {mb:>10.2f}  {item['artifact_name']:<48} {item['extraction_path']}")
         return 0
 
     selected = []
     for item in artifacts:
-        if args.group == "all" or item["group"] == args.group or item["artifact_name"] in args.artifact:
+        item_tag = item.get("release_tag", manifest["release_tag"])
+        if args.release and item_tag != args.release:
+            continue
+        if (
+            args.group == "all"
+            or (args.group is not None and item["group"] == args.group)
+            or item["artifact_name"] in args.artifact
+            or (args.release is not None and args.group is None and not args.artifact)
+        ):
             selected.append(item)
     if not selected:
         print("No matching artifacts found. Run with --list to inspect available artifacts.", file=sys.stderr)

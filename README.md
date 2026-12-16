@@ -117,7 +117,7 @@ Base models are downloaded directly from Hugging Face under their upstream licen
 
 ## 6. Trained Adapters and Router Checkpoints
 
-Trained LoRA adapters, baseline checkpoints, router checkpoints (`MLP Router` and `cross64` Set-Ranker), and per-sample prediction/evaluation caches are published via GitHub Releases ([`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0)) and indexed with sizes and SHA-256 checksums in [`artifacts/manifest.json`](artifacts/manifest.json).
+Trained LoRA adapters, baseline checkpoints, router checkpoints (`MLP Router` and `cross64` Set-Ranker), historical PlantUML use-case PNGs, and per-sample prediction/evaluation caches are published via GitHub Releases ([`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0) and incremental [`v1.0.1`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1)) and indexed with sizes and SHA-256 checksums in [`artifacts/manifest.json`](artifacts/manifest.json).
 
 Inspect available artifacts:
 
@@ -125,10 +125,10 @@ Inspect available artifacts:
 python scripts/download_artifacts.py --list
 ```
 
-Download and verify artifacts by group:
+Download and verify artifacts by group or release tag:
 
 ```bash
-# Per-sample predictions and evaluation caches (~37 MB total)
+# Per-sample predictions and evaluation caches (~39 MB total across v1.0.0 + v1.0.1)
 python scripts/download_artifacts.py --group caches
 
 # Primary leak-free RevisionV4 NF4 adapters + cross64 router + baselines + MoA
@@ -137,8 +137,11 @@ python scripts/download_artifacts.py --group adapters-v4
 # Historical Exp2/Exp3/Exp10 adapters (LoRA-MoE, LoRA-Single, Prompt Tuning, P-Tuning v2, MLP router)
 python scripts/download_artifacts.py --group adapters-legacy
 
-# Round 1 BF16 adapters + leak-free 4-fold MLP router checkpoints
+# Round 1 BF16 RoutingDev adapters, budget-matched r=256 controls (4ep/8ep), MLP router, and expert-branch source_isolated Set-Ranker
 python scripts/download_artifacts.py --group adapters-bf16
+
+# Historical 1,500 PlantUML UML use-case PNGs (v0-historical-usecase-png; separate from datasets/flowcharts/ swimlane PNGs)
+python scripts/download_artifacts.py --group datasets-historical
 ```
 
 ### Official Framework Training Defaults vs. Archived Release Checkpoints
@@ -146,7 +149,7 @@ python scripts/download_artifacts.py --group adapters-bf16
 To avoid ambiguity, the repository separates the **framework's official default training configuration** from the **actual training configuration of archived Release `v1.0.0` checkpoints**:
 
 - **Official framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64`, `alpha=128`, `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` preset uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
-- **Archived Release `v1.0.0` checkpoints (`adapters-v4`, `adapters-bf16`, `adapters-legacy`):** all published LoRA adapters in `v1.0.0` were actually trained with the **4 attention projections** `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (`lora_dropout=0.05`, `alpha=2*r`) and are never labeled as all-linear-layer trained. PEFT automatically reads `target_modules` from each checkpoint's `adapter_config.json` during loading. When running `scripts/evaluation/experiments/exp10_weighted_output.py`, pass `--precision fp16` for newly trained framework adapters, `--precision bf16` for `adapters-bf16`, or `--precision nf4` for `adapters-v4` / `adapters-legacy`. See [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the exact checkpoint ledger.
+- **Archived Release `v1.0.0` & `v1.0.1` checkpoints (`adapters-v4`, `adapters-bf16`, `adapters-legacy`):** all published LoRA adapters were actually trained with the **4 attention projections** `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (`lora_dropout=0.05`, `alpha=2*r`) and are never labeled as all-linear-layer trained. Round 1 BF16 `matched_expert` (4ep) and `matched_specific_8ep` (8ep) are `RoutingDev` budget controls and must not be treated as main-paper four-expert weights or substituted for independent test evaluations. PEFT automatically reads `target_modules` from each checkpoint's `adapter_config.json` during loading. When running `scripts/evaluation/experiments/exp10_weighted_output.py`, pass `--precision fp16` for newly trained framework adapters, `--precision bf16` for `adapters-bf16`, or `--precision nf4` for `adapters-v4` / `adapters-legacy`. See [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the exact checkpoint ledger.
 
 ## 7. Inference
 
@@ -178,11 +181,12 @@ Official evaluation metrics are implemented in `src/utils/enhanced_metrics.py`, 
 
 ## 9. Predictions and Evaluation Caches
 
-Three distinct, non-interchangeable experiment suites are archived in [`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0) under `--group caches`:
+Four distinct, non-interchangeable experiment cache archives are published across [`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0) and [`v1.0.1`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1) under `--group caches`:
 
-1. **`caches-revision-v4-nf4.zip`** (`outputs/artifacts/revision_v4_nf4/`): Independent Test (`n=497`) and Validation (`n=497`) per-sample predictions, 22-candidate fusion pools, `cross64` routing outputs, per-sample `Metrics/*.json`, `Results.json`, and `CalibrationAudit/` (4-bit NF4 on RTX 5090).
-2. **`caches-round1-bf16.zip`** (`outputs/artifacts/round1_bf16_dev/`): Source-isolated `RoutingDev` (`n=497`, 267 groups) per-sample predictions and metrics in unquantized BF16, including leak-free `MLP Top-1`, `MLP Top-2 Equal Logit`, `MLP Top-2 Weighted Logit`, `cross64`, `Beam-A1S`, `FB-Whole-MBR`, `DirectVLM`, `ZeroShotJSON`, and `MoA`.
-3. **`caches-legacy-exp1-to-exp10.zip`** (`outputs/artifacts/legacy_exp1_to_exp10/`): Historical Exp1 (`n=279` grouped Text), Exp2/Exp3 (`n=248/100/150/498`, including cross-domain matrix and `Multi-Expert-3` General-via-Text `0.4672`), Exp4–Exp7 ablation caches, and Exp10 Phase 1 features.
+1. **`v1.0.0/caches-revision-v4-nf4.zip`** (`outputs/artifacts/revision_v4_nf4/`): Independent Test (`n=497`) and Validation (`n=497`) per-sample predictions, 22-candidate fusion pools, `cross64` routing outputs, per-sample `Metrics/*.json`, `Results.json`, and `CalibrationAudit/` (4-bit NF4 on RTX 5090).
+2. **`v1.0.0/caches-round1-bf16.zip`** (`outputs/artifacts/round1_bf16_dev/`): Source-isolated `RoutingDev` (`n=497`, 267 groups; development partition, not independent Test) per-sample predictions and metrics in unquantized BF16, including leak-free `MLP Top-1`, `MLP Top-2 Equal Logit`, `MLP Top-2 Weighted Logit`, `cross64`, `Beam-A1S`, `FB-Whole-MBR`, `DirectVLM`, `ZeroShotJSON`, `matched` (4ep), and `MoA`.
+3. **`v1.0.0/caches-legacy-exp1-to-exp10.zip`** (`outputs/artifacts/legacy_exp1_to_exp10/`): Historical Exp1 (`n=279` grouped Text), Exp2/Exp3 (`n=248/100/150/498`, including cross-domain matrix and `Multi-Expert-3` General-via-Text `0.4672`), Exp4–Exp7 ablation caches, and Exp10 Phase 1 features.
+4. **`v1.0.1/caches-r2c8-direct-vlm-historical.zip`** (`outputs/artifacts/r2c8_direct_vlm_historical/`): Historical Exp2 visual-cohort Direct VLM baseline (`Qwen/Qwen3-VL-8B-Instruct` BF16; `100` Image, `150` FlowChart, `232` General visual-only = `94` Image + `138` FlowChart across `460` unique visual assets; NOT the new 497 split).
 
 ## 10. Experiment Reproduction
 
@@ -254,18 +258,18 @@ python scripts/training/lora_moe/train_all_experts.py
 
 ### Paper Table and Experiment Mapping
 
-Full machine-readable metadata is in [`config/experiments_catalog.json`](config/experiments_catalog.json).
+Full machine-readable metadata is in [`config/experiments_catalog.json`](config/experiments_catalog.json). **Reproducibility scope note:** each released suite (`RevisionV4-NF4` independent test 497, `Round1-BF16` RoutingDev 497, `Legacy-Exp1-Exp10` historical splits, and `R2C8DirectVLM-Historical` 100/150/232) is archived under its own exact cohort and configuration rather than merged across batches. Some historical manuscript entries (commercial zero-shot API baselines, legacy `Image 0.7479`, legacy `General 0.6141` / `Top-1 0.5917` / `Top-2 Equal 0.6118`, Table 6 `MoA 0.5854`, and original same-batch paired inputs for Table 4) do not have retained local per-sample caches and are explicitly documented as unavailable in [docs/data-and-artifacts.md](docs/data-and-artifacts.md).
 
 | Research Question / Experiment | Primary Script | Checkpoints / Release Group | Cache Suite |
 | --- | --- | --- | --- |
-| RQ1: Baselines (BM25, LSA, Template, Zero-Shot, Multi-Expert) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` |
-| RQ2: Fine-Tuning & Ablation Baselines (Unified, Task-Specific, Budget-Matched `r=256`, Modality-ID, Prompt/P-Tuning, VLM Direct, VLM JSON) | `scripts/evaluation/run_comparison.py`, `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |
+| RQ1: Baselines (BM25, LSA, Template, Zero-Shot, Multi-Expert) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (5 local methods; 4 commercial API baselines unavailable) |
+| RQ2: Fine-Tuning & Ablation Baselines (Unified, Task-Specific, Budget-Matched `r=256`, Modality-ID, Prompt/P-Tuning, VLM Direct, VLM JSON) | `scripts/evaluation/run_comparison.py`, `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-v4`, `adapters-bf16` (RoutingDev), `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-round1-bf16.zip`, `caches-legacy-exp1-to-exp10.zip`, `caches-r2c8-direct-vlm-historical.zip` |
 | Multi-Expert-3 vs Multi-Expert-4 & Cross-Domain Matrix | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | LoRA Hyperparameter Sensitivity (Text & FlowChart) | `exp4_lora_hyperparameter_optimization.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | Data Efficiency & Few-Shot Learning | `exp5_data_efficiency_analysis.py`, `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | Inference Latency & VRAM | `exp8_inference_efficiency.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` |
-| Routing Strategies, MLP Logit Fusion, Adapted MoA, & Extended Consensus Fusion (`cross64`, `Beam-A1S`, `FB-Whole-MBR`) | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp10_advanced_routing.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-bf16`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-round1-bf16.zip` |
-| Paired Statistical Significance (Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py` | — (CPU from caches) | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |
+| Routing Strategies, MLP Logit Fusion, Adapted MoA, & Extended Consensus Fusion (`cross64`, `Beam-A1S`, `FB-Whole-MBR`) | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp10_advanced_routing.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-bf16` (RoutingDev), `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-round1-bf16.zip` |
+| Paired Statistical Significance (Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py` | — (CPU from caches) | `caches-revision-v4-nf4.zip`, `caches-round1-bf16.zip`, `caches-legacy-exp1-to-exp10.zip` |
 
 ## 11. Human Evaluation
 
@@ -273,10 +277,18 @@ The human evaluation questionnaire, ratings, and case study materials are archiv
 
 - **Zenodo record:** https://zenodo.org/records/24889963 (DOI: `10.5281/zenodo.24889963`)
 
-The study evaluates **100** requirement instances rated by **11** evaluators (**4** industry practitioners and **7** graduate students) on 1–5 ordinal scales for **Clarity**, **Completeness**, and **Usability**. Statistical summaries (mean, SD, Krippendorff's ordinal alpha, and two-sided Wilcoxon signed-rank tests over the 11 raters' paired mean scores) can be reproduced with:
+The study evaluates **100** requirement instances rated by **11** evaluators (**4** industry practitioners and **7** graduate students) on 1–5 ordinal scales for **Clarity**, **Completeness**, and **Usability**. Convert local Excel/CSV spreadsheets offline into strictly anonymized numeric JSON (dropping all non-allowlisted columns such as contact fields, timestamps, or regions, and enforcing consistent rater ordering and validation) and compute all statistics (mean, SD, Krippendorff's ordinal alpha, and two-sided Wilcoxon signed-rank tests over the 11 raters' paired mean scores) with:
 
 ```bash
-python scripts/evaluation/human_eval_stats.py --input-json path/to/anonymized_human_ratings.json
+# 1. Offline allow-list Excel/CSV -> anonymized JSON conversion (see config/human_eval_field_mapping.example.json)
+python scripts/evaluation/convert_human_eval_excel.py wide \
+  --rater-means path/to/local_rater_means.xlsx \
+  --krippendorff path/to/local_item_ratings.xlsx \
+  --mapping-json config/human_eval_field_mapping.example.json \
+  --output-json outputs/anonymized_human_ratings.json
+
+# 2. Compute Krippendorff's ordinal alpha and paired two-sided Wilcoxon signed-rank tests
+python scripts/evaluation/human_eval_stats.py --input-json outputs/anonymized_human_ratings.json
 ```
 
 Raw spreadsheets from Zenodo are linked directly rather than duplicated in Git.

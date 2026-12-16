@@ -1,6 +1,6 @@
 # Reproducibility Guide
 
-Req2Inst provides three reproducibility tiers depending on available compute resources. All released datasets, splits, adapters, router checkpoints, and per-sample prediction caches are verified with SHA-256 digests.
+Req2Inst provides three reproducibility tiers depending on available compute resources. All released datasets, splits, adapters, router checkpoints, and per-sample prediction caches (`v1.0.0` and incremental `v1.0.1`) are verified with SHA-256 digests. Because several historical manuscript entries lack retained same-batch per-sample archives (see [Data and Artifact Policy](data-and-artifacts.md)), offline verification reproduces each released suite faithfully under its own documented cohort (`RevisionV4-NF4` Independent Test 497, `Round1-BF16` RoutingDev 497, `Legacy-Exp1-Exp10` historical splits, and `R2C8DirectVLM-Historical` 100/150/232) without substituting development partitions for test partitions or claiming bit-for-bit reproduction of every manuscript table cell.
 
 ## 1. Environment Setup
 
@@ -22,7 +22,7 @@ Recomputes paper metrics and paired significance tests directly from released pe
 # Verify dataset sizes (2,472 Text / 1,000 Image / 1,500 FlowChart / 4,972 General) and zero leakage
 python scripts/evaluation/verify_splits.py
 
-# Download and SHA-256 verify all three cache bundles (~37 MB total)
+# Download and SHA-256 verify all cache bundles (~39 MB total across v1.0.0 + v1.0.1)
 python scripts/download_artifacts.py --group caches
 
 # Recompute Round 2 NF4 RevisionV4 independent test set (n=497) verifying raw predictions
@@ -124,7 +124,23 @@ All official paper metrics adhere to the following fixed specification:
 | Binary F1 | Mutually exclusive `TP = fmt & sem`, `FP = fmt & ~sem`, `FN = ~fmt`; `TP + FP + FN = N` |
 | Statistical Tests | 20,000 paired bootstrap resamples (sample-level & source-group-clustered), two-sided paired t-test, CR1 cluster-robust t-test (`groups >= 5`), family-wise Holm-Bonferroni correction |
 
-## 6. Automated Offline Test Suite
+## 6. Offline Human Evaluation Conversion & Statistics
+
+Raw human-evaluation spreadsheets from Zenodo (`https://zenodo.org/records/24889963`) can be converted offline to strictly anonymized numeric JSON (dropping all non-allowlisted metadata columns and enforcing consistent rater ordering, valid dimensions, no missing scores, and no duplicate entries) before computing Krippendorff's ordinal alpha and paired two-sided Wilcoxon signed-rank tests:
+
+```bash
+# Convert offline spreadsheet(s) using the allow-list field mapping template
+python scripts/evaluation/convert_human_eval_excel.py wide \
+  --rater-means path/to/local_rater_means.xlsx \
+  --krippendorff path/to/local_item_ratings.xlsx \
+  --mapping-json config/human_eval_field_mapping.example.json \
+  --output-json outputs/anonymized_human_ratings.json
+
+# Compute summary statistics, Krippendorff's ordinal alpha, and paired Wilcoxon tests
+python scripts/evaluation/human_eval_stats.py --input-json outputs/anonymized_human_ratings.json
+```
+
+## 7. Automated Offline Test Suite
 
 ```bash
 python -m unittest discover -s tests -v
