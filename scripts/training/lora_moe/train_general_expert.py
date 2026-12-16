@@ -155,13 +155,19 @@ def validate_environment():
 def main():
     """主训练流程"""
     # 解析命令行参数
-    parser = argparse.ArgumentParser(description='训练通用专家')
-    parser.add_argument('--use_4bit', action='store_true', default=True,
-                        help='使用4bit量化训练（默认：True）')
+    parser = argparse.ArgumentParser(description='训练通用专家（默认遵循论文 Table 1：BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）')
+    parser.add_argument('--use_4bit', action='store_true', dest='use_4bit',
+                        help='启用 4-bit NF4 量化训练（默认关闭，使用 BF16+TF32）')
     parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='不使用4bit量化')
+                        help='禁用 4-bit 量化，使用 BF16+TF32 训练（默认）')
     parser.add_argument('--unified-template', action='store_true', default=False,
                         help='使用统一通用模板而非分域专用模板（默认关闭，以与 GeneralExpert 推理模板一致）')
+    parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id', 'attention_only'),
+                        default='conservative',
+                        help='LoRA 配置预设（默认 conservative: r=64 全线性层；budget_matched: r=256；attention_only: 历史 4 投影层）')
+    parser.add_argument('--effective-batch-size', type=int, default=16,
+                        help='有效训练 batch size（默认: 16）')
+    parser.set_defaults(use_4bit=False)
     args = parser.parse_args()
 
     # 打印标题
@@ -186,6 +192,8 @@ def main():
             expert_type='general',
             use_4bit=args.use_4bit,
             use_rtx4090_optimization=use_rtx4090_opt,
+            lora_preset=args.lora_preset,
+            effective_batch_size=args.effective_batch_size,
             use_domain_templates=not args.unified_template,
         )
     except Exception as e:

@@ -94,7 +94,8 @@ class TrainingTask:
             str(self.script_path)
         ]
 
-        # 默认使用4bit量化以节省显存，无需额外标志
+        # 默认遵循论文 Table 1 配置（BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）；
+        # 若显存受限可单独向子脚本传入 --use_4bit。
 
         return cmd
 

@@ -20,11 +20,11 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
 import csv
 import json
 import pandas as pd
-import random
 import warnings
 import zipfile
+from collections import defaultdict
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional
+from typing import List, Dict, Tuple, Optional, Set
 from torch.utils.data import Dataset, DataLoader
 import torch
 
@@ -426,8 +426,11 @@ class TextDatasetLoader:
         csv_files = []
         for pattern in ("*.csv", "*.CSV", "*.Csv"):
             csv_files.extend(dataset_path.rglob(pattern))
-        # 去重（某些 FS 可能大小写重叠）
-        csv_files = list({f.resolve(): f for f in csv_files}.values())
+        # 去重并按文件名确定性排序（避免依赖文件系统遍历顺序）
+        csv_files = sorted(
+            {f.resolve(): f for f in csv_files}.values(),
+            key=lambda p: p.name.lower(),
+        )
 
         # ── 修复3: 诊断日志，打印目录实际内容，便于排查 ──
         if len(csv_files) == 0:
@@ -469,32 +472,41 @@ class TextDatasetLoader:
                 logger.warning(f"跳过文件(缺少必要列): {csv_file.name}")
                 logger.warning(f"  实际列名: {list(df.columns)}")
                 continue
+            if not id_col:
+                raise ValueError(
+                    f"Text CSV {csv_file.name} is missing a canonical ID column (`id` or `row_id`). "
+                    "Extract official CSVs via scripts/preprocessing/build_general_dataset.py."
+                )
 
             # 提取数据
             for idx_row, row in df.iterrows():
-                try:
-                    low_req = str(row[low_req_col]).strip()
-                    instruction = str(row[instruction_col]).strip()
+                low_req = str(row[low_req_col]).strip()
+                instruction = str(row[instruction_col]).strip()
 
-                    # 跳过空值或nan
-                    if low_req and low_req != 'nan' and instruction and instruction != 'nan':
-                        # 构建带prompt的输入
-                        prompt = TextInstructionTemplate.build_prompt(low_req)
-                        item_id = str(row[id_col]).strip() if id_col and pd.notna(row[id_col]) else f"{corpus_name}-{idx_row + 1:04d}"
-                        orig_source = str(row[source_id_col]).strip() if source_id_col and pd.notna(row[source_id_col]) else item_id
+                # 跳过空值或nan
+                if low_req and low_req != 'nan' and instruction and instruction != 'nan':
+                    raw_id = row[id_col]
+                    if pd.isna(raw_id) or not str(raw_id).strip():
+                        raise ValueError(f"Empty canonical ID at {csv_file.name} row {idx_row}")
+                    item_id = str(raw_id).strip()
+                    row_id = item_id if item_id.startswith("text:") else f"text:{corpus_name}:{item_id}"
+                    orig_source = (
+                        str(row[source_id_col]).strip()
+                        if source_id_col and pd.notna(row[source_id_col]) and str(row[source_id_col]).strip()
+                        else item_id
+                    )
+                    source_id = orig_source if orig_source.startswith("text:") else f"text:{corpus_name}:{orig_source}"
+                    prompt = TextInstructionTemplate.build_prompt(low_req)
 
-                        all_data.append({
-                            'row_id': f"text:{corpus_name}:{item_id}",
-                            'domain': 'text',
-                            'source_id': f"text:{corpus_name}:{orig_source}",
-                            'input': low_req,
-                            'input_with_prompt': prompt,
-                            'output': instruction,
-                            'source': corpus_name
-                        })
-                except:
-                    # 静默跳过问题行
-                    continue
+                    all_data.append({
+                        'row_id': row_id,
+                        'domain': 'text',
+                        'source_id': source_id,
+                        'input': low_req,
+                        'input_with_prompt': prompt,
+                        'output': instruction,
+                        'source': corpus_name
+                    })
 
             logger.info(f"加载完成: {csv_file.name}, 数据量: {len(df)}")
 
@@ -548,57 +560,57 @@ class ImageDatasetLoader:
             logger.error("CSV缺少必要列: Description或Instruction")
             logger.error(f"实际列名: {list(df.columns)}")
             return all_data
+        if not header_col:
+            raise ValueError(
+                f"Image CSV {self.dataset_csv.name} is missing a canonical ID column (`Header`/`id`/`row_id`)."
+            )
 
         # 提取数据
         for idx, row in df.iterrows():
+            # 解析Description（可能是JSON字符串）
+            desc_str = str(row[desc_col])
+
+            # 尝试解析JSON验证格式
             try:
-                # 解析Description（可能是JSON字符串）
-                desc_str = str(row[desc_col])
+                desc_json = json.loads(desc_str)
+                # 验证是否包含description字段
+                if 'description' in desc_json:
+                    # 过滤掉无用的元数据字段
+                    filtered_json = {
+                        'description': desc_json.get('description', ''),
+                        'details': desc_json.get('details', {})
+                    }
+                    # 统一为压缩JSON格式（无空格、无换行）
+                    description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
+                else:
+                    logger.warning(f"行{idx}: JSON不包含description字段，跳过")
+                    continue
+            except (json.JSONDecodeError, TypeError, ValueError):
+                description = desc_str.strip()
 
-                # 尝试解析JSON验证格式
-                try:
-                    desc_json = json.loads(desc_str)
-                    # 验证是否包含description字段
-                    if 'description' in desc_json:
-                        # 过滤掉无用的元数据字段
-                        # 只保留description和details，移除confidence, recognition_status, processing_time
-                        filtered_json = {
-                            'description': desc_json.get('description', ''),
-                            'details': desc_json.get('details', {})
-                        }
-                        # 统一为压缩JSON格式（无空格、无换行）
-                        description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
-                    else:
-                        # 如果JSON不包含description字段，可能格式错误，跳过
-                        logger.warning(f"行{idx}: JSON不包含description字段，跳过")
-                        continue
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    # 如果不是JSON，当作纯文本description处理
-                    description = desc_str.strip()
+            instruction = str(row[instruction_col]).strip()
 
-                instruction = str(row[instruction_col]).strip()
+            # 跳过空值或nan
+            if description and description != 'nan' and instruction and instruction != 'nan':
+                raw_header = row[header_col]
+                if pd.isna(raw_header) or not str(raw_header).strip():
+                    raise ValueError(f"Empty canonical Header/ID at {self.dataset_csv.name} row {idx}")
+                header_val = str(raw_header).strip()
+                if header_val.endswith('.0') and header_val[:-2].isdigit():
+                    header_val = header_val[:-2]
+                row_id = header_val if header_val.startswith("image:") else f"image:{header_val}"
+                stem = row_id.split(":", 1)[1]
+                prompt = ImageInstructionTemplate.build_prompt(description)
 
-                # 跳过空值或nan
-                if description and description != 'nan' and instruction and instruction != 'nan':
-                    # 构建带prompt的输入
-                    prompt = ImageInstructionTemplate.build_prompt(description)
-                    header_val = str(row[header_col]).strip() if header_col and pd.notna(row[header_col]) else str(idx)
-                    if header_val.endswith('.0') and header_val[:-2].isdigit():
-                        header_val = header_val[:-2]
-
-                    all_data.append({
-                        'row_id': f"image:{header_val}",
-                        'domain': 'image',
-                        'source_id': f"coco:{header_val}",
-                        'input': description,
-                        'input_with_prompt': prompt,
-                        'output': instruction,
-                        'source': 'image_dataset'
-                    })
-
-            except:
-                # 完全静默跳过问题行
-                continue
+                all_data.append({
+                    'row_id': row_id,
+                    'domain': 'image',
+                    'source_id': f"coco:{stem}",
+                    'input': description,
+                    'input_with_prompt': prompt,
+                    'output': instruction,
+                    'source': 'image_dataset'
+                })
 
         logger.info(f"图像数据集加载完成, 数据量: {len(all_data)}")
 
@@ -674,59 +686,57 @@ class FlowChartDatasetLoader:
                 logger.error(f"未找到必需的列。实际列名: {list(df.columns)}")
                 logger.error(f"需要包含: description 和 instruction 列")
                 return []
+            if header_col is None:
+                raise ValueError(
+                    f"FlowChart CSV {csv_path.name} is missing a canonical ID column (`Header`/`id`/`row_id`)."
+                )
 
             logger.info(f"使用列: description='{desc_col}', instruction='{inst_col}'")
 
             # 处理数据
             data_list = []
             for idx, row in df.iterrows():
-                try:
-                    description = row[desc_col]
-                    instruction = row[inst_col]
+                description = row[desc_col]
+                instruction = row[inst_col]
 
-                    # 跳过空值
-                    if pd.isna(description) or pd.isna(instruction):
-                        continue
-
-                    # 如果description是JSON字符串，验证、过滤position并统一格式
-                    if isinstance(description, str) and description.strip().startswith('{'):
-                        try:
-                            desc_json = json.loads(description)
-                            # 验证是否包含必要字段（actors或use_cases）
-                            if 'actors' in desc_json or 'use_cases' in desc_json or {'nodes', 'edges'} <= desc_json.keys():
-                                # 过滤actor中的position字段
-                                filtered_json = filter_flowchart_json_positions(desc_json)
-                                # 统一为压缩JSON格式（无空格、无换行）
-                                description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
-                            elif 'description' in desc_json:
-                                # 如果只有description字段，也过滤并统一格式
-                                filtered_json = filter_flowchart_json_positions(desc_json)
-                                description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
-                            else:
-                                # JSON格式不符合预期，记录警告
-                                logger.warning(f"行{idx}: FlowChart JSON格式不符合预期，跳过")
-                                continue
-                        except json.JSONDecodeError:
-                            # 不是有效JSON，当作纯文本处理
-                            pass
-
-                    # 构建带prompt的输入
-                    prompt = FlowChartInstructionTemplate.build_prompt(str(description))
-                    header_val = str(row[header_col]).strip() if header_col and pd.notna(row[header_col]) else str(idx)
-
-                    data_list.append({
-                        'row_id': f"flowchart:{header_val}",
-                        'domain': 'flowchart',
-                        'source_id': f"plantuml:{header_val}",
-                        'input': str(description),
-                        'input_with_prompt': prompt,
-                        'output': str(instruction),
-                        'source': 'flowchart_dataset'
-                    })
-
-                except Exception as e:
-                    logger.warning(f"处理第{idx}行时出错: {e}")
+                # 跳过空值
+                if pd.isna(description) or pd.isna(instruction):
                     continue
+
+                raw_header = row[header_col]
+                if pd.isna(raw_header) or not str(raw_header).strip():
+                    raise ValueError(f"Empty canonical Header/ID at {csv_path.name} row {idx}")
+                header_val = str(raw_header).strip()
+
+                # 如果description是JSON字符串，验证、过滤position并统一格式
+                if isinstance(description, str) and description.strip().startswith('{'):
+                    try:
+                        desc_json = json.loads(description)
+                        if 'actors' in desc_json or 'use_cases' in desc_json or {'nodes', 'edges'} <= desc_json.keys():
+                            filtered_json = filter_flowchart_json_positions(desc_json)
+                            description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
+                        elif 'description' in desc_json:
+                            filtered_json = filter_flowchart_json_positions(desc_json)
+                            description = normalize_json_string(json.dumps(filtered_json, ensure_ascii=False))
+                        else:
+                            logger.warning(f"行{idx}: FlowChart JSON格式不符合预期，跳过")
+                            continue
+                    except json.JSONDecodeError:
+                        pass
+
+                row_id = header_val if header_val.startswith("flowchart:") else f"flowchart:{header_val}"
+                stem = row_id.split(":", 1)[1]
+                prompt = FlowChartInstructionTemplate.build_prompt(str(description))
+
+                data_list.append({
+                    'row_id': row_id,
+                    'domain': 'flowchart',
+                    'source_id': f"plantuml:{stem}",
+                    'input': str(description),
+                    'input_with_prompt': prompt,
+                    'output': str(instruction),
+                    'source': 'flowchart_dataset'
+                })
 
             logger.info(f"成功加载FlowChart数据: {len(data_list)}条")
             return data_list
@@ -858,125 +868,242 @@ class GeneralDatasetLoader:
 
 
 DEFAULT_SPLITS_CSV = Path(__file__).resolve().parents[2] / "datasets" / "splits.csv"
+VALID_SPLITS = frozenset({"train", "val", "test"})
+REQUIRED_SPLIT_COLUMNS = ("row_id", "domain", "source_id", "group_id", "split")
+EXPECTED_SPLIT_COUNTS: Dict[str, Dict[str, int]] = {
+    "text": {"train": 1978, "val": 247, "test": 247},
+    "image": {"train": 800, "val": 100, "test": 100},
+    "flowchart": {"train": 1200, "val": 150, "test": 150},
+    "general": {"train": 3978, "val": 497, "test": 497},
+}
 
 
 def load_official_splits(splits_csv: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
-    """Load the official source-isolated partition table from `datasets/splits.csv`."""
+    """
+    Load and validate the fixed source-isolated partition table (`datasets/splits.csv`).
+
+    Raises:
+        FileNotFoundError: If `splits.csv` does not exist.
+        ValueError: If required columns are missing, any required field is empty,
+            any split label is invalid, any `row_id` is duplicated, or any
+            `source_id` / `group_id` spans multiple partitions.
+    """
     path = Path(splits_csv) if splits_csv is not None else DEFAULT_SPLITS_CSV
     if not path.is_file():
         raise FileNotFoundError(f"Official split file not found: {path}")
+
     mapping: Dict[str, Dict[str, str]] = {}
+    source_splits: Dict[str, Set[str]] = defaultdict(set)
+    group_splits: Dict[str, Set[str]] = defaultdict(set)
+
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            mapping[row["row_id"]] = row
+        reader = csv.DictReader(handle)
+        fieldnames = reader.fieldnames or []
+        missing_cols = [c for c in REQUIRED_SPLIT_COLUMNS if c not in fieldnames]
+        if missing_cols:
+            raise ValueError(f"Split file {path} is missing required columns: {missing_cols}")
+
+        for line_no, raw_row in enumerate(reader, start=2):
+            row = {k: (raw_row.get(k) or "").strip() for k in REQUIRED_SPLIT_COLUMNS}
+            for col in REQUIRED_SPLIT_COLUMNS:
+                if not row[col]:
+                    raise ValueError(f"Split file {path} line {line_no} has empty '{col}'")
+            if row["split"] not in VALID_SPLITS:
+                raise ValueError(
+                    f"Split file {path} line {line_no} has invalid split '{row['split']}' "
+                    f"(expected one of {sorted(VALID_SPLITS)})"
+                )
+            rid = row["row_id"]
+            if rid in mapping:
+                raise ValueError(f"Duplicate row_id '{rid}' in split file {path} (line {line_no})")
+            mapping[rid] = row
+            source_splits[row["source_id"]].add(row["split"])
+            group_splits[row["group_id"]].add(row["split"])
+
+    if not mapping:
+        raise ValueError(f"Split file {path} contains no rows")
+
+    leaked_sources = [s for s, parts in source_splits.items() if len(parts) > 1]
+    if leaked_sources:
+        raise ValueError(f"Split file {path} has cross-split source_id leakage: {leaked_sources[:5]}")
+    leaked_groups = [g for g, parts in group_splits.items() if len(parts) > 1]
+    if leaked_groups:
+        raise ValueError(f"Split file {path} has cross-split group_id leakage: {leaked_groups[:5]}")
+
     return mapping
 
 
 def split_dataset_by_table(
     data: List[Dict],
     splits_csv: Optional[Path] = None,
+    expert_type: Optional[str] = None,
+    require_complete: bool = True,
 ) -> Tuple[List[Dict], List[Dict], List[Dict]]:
-    """Partition records strictly according to `datasets/splits.csv` (zero cross-split leakage)."""
-    mapping = load_official_splits(splits_csv)
+    """
+    Partition records strictly and deterministically according to `datasets/splits.csv`.
+
+    No random re-splitting or missing-ID fallback is permitted. Output order inside
+    each partition is sorted by canonical `row_id`, making partitions invariant to
+    input row ordering.
+
+    Args:
+        data: Records containing canonical `row_id`.
+        splits_csv: Path to `splits.csv` (defaults to repository `datasets/splits.csv`).
+        expert_type: Optional modality scope (`text`, `image`, `flowchart`, `general`).
+        require_complete: If True (default, full-dataset mode), require exact full
+            coverage of every row assigned to `expert_type` in `splits.csv` (and exact
+            official counts when reading the default repository `datasets/splits.csv`).
+            If False (subset mode), allow a valid non-empty subset while still enforcing
+            strict ID, duplicate, conflict, and cross-split leakage validation.
+    """
+    if not data:
+        raise ValueError("Cannot split an empty dataset")
+
+    normalized_expert = (expert_type or "").strip().lower() or None
+    if normalized_expert == "uml":
+        normalized_expert = "flowchart"
+    if normalized_expert is not None and normalized_expert not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(
+            f"Unsupported expert_type '{expert_type}' (expected one of {sorted(EXPECTED_SPLIT_COUNTS)})"
+        )
+
+    split_path = Path(splits_csv) if splits_csv is not None else DEFAULT_SPLITS_CSV
+    mapping = load_official_splits(split_path)
+
     buckets: Dict[str, List[Dict]] = {"train": [], "val": [], "test": []}
-    missing: List[str] = []
-    for item in data:
-        row_id = item.get("row_id")
-        if not row_id or row_id not in mapping:
-            missing.append(str(row_id))
-            continue
+    seen_ids: Set[str] = set()
+    observed_source_splits: Dict[str, Set[str]] = defaultdict(set)
+    observed_group_splits: Dict[str, Set[str]] = defaultdict(set)
+
+    for idx, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"Record at index {idx} must be a dict")
+        raw_rid = item.get("row_id")
+        if not isinstance(raw_rid, str) or not raw_rid.strip():
+            raise ValueError(
+                f"Record at index {idx} is missing a non-empty canonical 'row_id'. "
+                "Random fallback splitting is disabled; preserve row_id from upstream CSV loaders."
+            )
+        row_id = raw_rid.strip()
+        if row_id in seen_ids:
+            raise ValueError(f"Duplicate row_id '{row_id}' in input records")
+        seen_ids.add(row_id)
+
+        if row_id not in mapping:
+            raise KeyError(
+                f"Unknown row_id '{row_id}' not found in {split_path}. "
+                "Run scripts/preprocessing/build_general_dataset.py to extract the official datasets."
+            )
         meta = mapping[row_id]
+
+        # Enforce modality scope if requested
+        if normalized_expert and normalized_expert != "general" and meta["domain"] != normalized_expert:
+            raise ValueError(
+                f"Record '{row_id}' belongs to domain '{meta['domain']}', "
+                f"incompatible with requested expert_type '{normalized_expert}'"
+            )
+
+        # Reject conflicting metadata already attached on input records
+        if item.get("split") and str(item["split"]).strip() != meta["split"]:
+            raise ValueError(
+                f"Conflicting split for '{row_id}': record specifies '{item['split']}', "
+                f"official table specifies '{meta['split']}'"
+            )
+        if item.get("domain"):
+            rec_dom = str(item["domain"]).strip().lower()
+            if rec_dom == "uml":
+                rec_dom = "flowchart"
+            if rec_dom != meta["domain"]:
+                raise ValueError(
+                    f"Conflicting domain for '{row_id}': record specifies '{item['domain']}', "
+                    f"official table specifies '{meta['domain']}'"
+                )
+        if item.get("source_id") and str(item["source_id"]).strip() != meta["source_id"]:
+            raise ValueError(
+                f"Conflicting source_id for '{row_id}': record specifies '{item['source_id']}', "
+                f"official table specifies '{meta['source_id']}'"
+            )
+        if item.get("group_id") and str(item["group_id"]).strip() != meta["group_id"]:
+            raise ValueError(
+                f"Conflicting group_id for '{row_id}': record specifies '{item['group_id']}', "
+                f"official table specifies '{meta['group_id']}'"
+            )
+
         enriched = dict(item)
+        enriched["row_id"] = row_id
         enriched["source_id"] = meta["source_id"]
         enriched["group_id"] = meta["group_id"]
         enriched["split"] = meta["split"]
         enriched["domain"] = meta["domain"]
+        enriched.setdefault("data_type", meta["domain"])
+
         buckets[meta["split"]].append(enriched)
-    if missing:
-        raise KeyError(
-            f"{len(missing)}/{len(data)} records could not be matched to {splits_csv or DEFAULT_SPLITS_CSV} "
-            f"(examples: {missing[:5]}). Run `scripts/preprocessing/build_general_dataset.py` to extract the official CSVs."
-        )
+        observed_source_splits[meta["source_id"]].add(meta["split"])
+        observed_group_splits[meta["group_id"]].add(meta["split"])
+
+    # Deterministic order invariant to input row order
     for part in buckets:
         buckets[part].sort(key=lambda r: r["row_id"])
-    # Verify zero group_id or source_id leakage across partitions
-    for key in ("source_id", "group_id"):
-        tr = {r[key] for r in buckets["train"]}
-        va = {r[key] for r in buckets["val"]}
-        te = {r[key] for r in buckets["test"]}
-        if (tr & va) or (tr & te) or (va & te):
-            raise AssertionError(f"Cross-split leakage detected on {key}")
+
+    # Verify zero source_id or group_id leakage across partitions
+    leaked_src = [s for s, parts in observed_source_splits.items() if len(parts) > 1]
+    if leaked_src:
+        raise ValueError(f"Cross-split leakage detected on source_id: {leaked_src[:5]}")
+    leaked_grp = [g for g, parts in observed_group_splits.items() if len(parts) > 1]
+    if leaked_grp:
+        raise ValueError(f"Cross-split leakage detected on group_id: {leaked_grp[:5]}")
+
+    # Full-dataset completeness validation
+    if require_complete:
+        if normalized_expert is None or normalized_expert == "general":
+            expected_ids = set(mapping.keys())
+        else:
+            expected_ids = {rid for rid, m in mapping.items() if m["domain"] == normalized_expert}
+        missing_ids = expected_ids - seen_ids
+        if missing_ids:
+            raise ValueError(
+                f"Incomplete dataset for '{normalized_expert or 'general'}' in full-dataset mode: "
+                f"missing {len(missing_ids)}/{len(expected_ids)} rows (examples: {sorted(missing_ids)[:5]}). "
+                "Pass require_complete=False only when intentionally evaluating a validated subset."
+            )
+        if split_path.resolve() == DEFAULT_SPLITS_CSV.resolve():
+            target_key = normalized_expert or "general"
+            actual_counts = {p: len(buckets[p]) for p in ("train", "val", "test")}
+            if actual_counts != EXPECTED_SPLIT_COUNTS[target_key]:
+                raise ValueError(
+                    f"Split count mismatch for '{target_key}': got {actual_counts}, "
+                    f"expected {EXPECTED_SPLIT_COUNTS[target_key]}"
+                )
+
     logger.info(
-        f"官方划分加载完成 - 训练: {len(buckets['train'])}, 验证: {len(buckets['val'])}, 测试: {len(buckets['test'])}"
+        f"官方划分加载完成 ({normalized_expert or 'general'}, require_complete={require_complete}) - "
+        f"训练: {len(buckets['train'])}, 验证: {len(buckets['val'])}, 测试: {len(buckets['test'])}"
     )
     return buckets["train"], buckets["val"], buckets["test"]
-
-
-def split_dataset(
-    data: List[Dict],
-    train_ratio: float = 0.8,
-    val_ratio: float = 0.1,
-    test_ratio: float = 0.1,
-    seed: int = 42
-) -> Tuple[List[Dict], List[Dict], List[Dict]]:
-    """
-    Legacy random row-level split (NOT used for official paper reproduction).
-    Retained solely for historical comparison or synthetic unit tests when
-    `use_official_splits=False` is explicitly requested.
-    """
-    random.seed(seed)
-
-    total = len(data)
-    train_size = int(total * train_ratio)
-    val_size = int(total * val_ratio)
-
-    shuffled_data = data.copy()
-    random.shuffle(shuffled_data)
-
-    train_data = shuffled_data[:train_size]
-    val_data = shuffled_data[train_size:train_size + val_size]
-    test_data = shuffled_data[train_size + val_size:]
-
-    logger.info(f"Legacy随机划分 - 训练: {len(train_data)}, 验证: {len(val_data)}, 测试: {len(test_data)}")
-
-    return train_data, val_data, test_data
 
 
 def split_dataset_for_expert(
     data: List[Dict],
     expert_type: str,
-    seed: int = 42,
     splits_csv: Optional[Path] = None,
-    use_official_splits: bool = True,
+    require_complete: bool = True,
 ) -> Tuple[List[Dict], List[Dict], List[Dict]]:
     """
-    Partition dataset for a given expert (`text`, `image`, `flowchart`, `general`).
+    Partition dataset for a given expert (`text`, `image`, `flowchart`, `general`)
+    strictly using the fixed source-isolated `datasets/splits.csv` table.
 
-    In official paper-reproduction mode (`use_official_splits=True`, default),
-    all records are partitioned deterministically using `datasets/splits.csv`
-    (Text 1978/247/247, Image 800/100/100, FlowChart 1200/150/150,
-    General 3978/497/497) with zero source/group leakage.
+    Official counts (full-dataset mode, `require_complete=True`):
+      - Text:      1978 / 247 / 247
+      - Image:      800 / 100 / 100
+      - FlowChart: 1200 / 150 / 150
+      - General:   3978 / 497 / 497
     """
-    if use_official_splits and data and all(item.get("row_id") for item in data):
-        split_file = Path(splits_csv) if splits_csv is not None else DEFAULT_SPLITS_CSV
-        if split_file.is_file():
-            return split_dataset_by_table(data, split_file)
-        raise FileNotFoundError(
-            f"Official splits file missing: {split_file}. Pass use_official_splits=False only for synthetic tests."
-        )
-
-    if use_official_splits:
-        logger.warning(
-            "Records lack canonical `row_id` keys; falling back to legacy random split. "
-            "For official paper reproduction, prepare datasets via scripts/preprocessing/build_general_dataset.py."
-        )
-
-    data_size = len(data)
-    if data_size < 500:
-        train_ratio, val_ratio, test_ratio = 0.80, 0.15, 0.05
-    else:
-        train_ratio, val_ratio, test_ratio = 0.80, 0.10, 0.10
-    return split_dataset(data, train_ratio, val_ratio, test_ratio, seed)
+    return split_dataset_by_table(
+        data=data,
+        splits_csv=splits_csv,
+        expert_type=expert_type,
+        require_complete=require_complete,
+    )
 
 
 def create_dataloader(

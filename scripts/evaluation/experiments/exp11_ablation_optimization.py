@@ -35,17 +35,25 @@ import numpy as np
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import seaborn as sns
+try:
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None
+try:
+    import seaborn as sns
+except ImportError:
+    sns = None
 
 from config.settings import get_path_config
 from src.training.data_loader import (
     GeneralDatasetLoader, split_dataset_for_expert,
 )
 from src.baselines.inference_utils import (
+    DEFAULT_DATASET_VERSION,
     save_predictions_cache, load_predictions_cache,
+    load_feature_cache, split_router_groups,
     compute_all_metrics, save_experiment_results,
 )
 from src.utils.logger import get_logger
@@ -77,11 +85,11 @@ SPECIALIZED_TYPES = ['text', 'image', 'flowchart']
 
 ABLATION_CONFIGS = {
     'A0': {
-        'name': 'Full v12 (Baseline)',
-        'description': 'Complete v12 pipeline',
+        'name': 'Full v12 (Baseline, No Oracle Gate)',
+        'description': 'Complete v12 pipeline (non-Oracle deployable default)',
         'disable_ood_correction': False,
         'disable_cache_redirect': False,
-        'disable_quality_gate': False,
+        'disable_quality_gate': True,
         'force_equal_weights': False,
     },
     'A1': {
@@ -263,10 +271,11 @@ def run_phase1(args):
     EXP11_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     # 加载基础数据
-    general_data = GeneralDatasetLoader().load_all_data()
+    general_data = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
     _, _, general_test = split_dataset_for_expert(general_data, 'general')
     if args.test_mode:
         general_test = general_test[:20]
+    test_row_ids = [d['row_id'] for d in general_test]
     logger.info(f"General测试集: {len(general_test)} 条")
 
     # 加载Router
@@ -276,17 +285,26 @@ def run_phase1(args):
         raise FileNotFoundError(f"Router权重不存在: {router_ckpt}，请先运行Exp10 Phase 1")
     router.load(router_ckpt)
 
-    # 加载General特征
-    general_feat_path = FEATURE_CACHE_DIR / 'general_hidden_states.npz'
-    if not general_feat_path.exists():
-        raise FileNotFoundError(f"General特征缓存不存在: {general_feat_path}")
-    feat_data = np.load(general_feat_path)
+    # 加载按 (dataset_version, split='test', model_version, row_ids) 强隔离的测试特征
+    dataset_version = getattr(args, 'dataset_version', DEFAULT_DATASET_VERSION)
+    model_version = getattr(args, 'model_version', 'qwen3-8b-lora-moe')
+    safe_ver = f"{dataset_version}_{model_version}".replace('/', '_').replace(' ', '_')
+    general_feat_path = FEATURE_CACHE_DIR / safe_ver / 'test' / 'general_hidden_states.npz'
+    feat_data = load_feature_cache(
+        general_feat_path,
+        expected_dataset_version=dataset_version,
+        expected_split='test',
+        expected_model_version=model_version,
+        expected_row_ids=test_row_ids,
+        for_router_training=False,
+    )
+    if feat_data is None:
+        raise FileNotFoundError(
+            f"Versioned test feature cache not found: {general_feat_path}. "
+            "Run Exp10 Phase 2 first to extract test-split features isolated from router training."
+        )
     general_features = feat_data['features']
-    if args.test_mode:
-        general_features = general_features[:20]
-    if len(general_test) != len(general_features):
-        general_test = general_test[:len(general_features)]
-    logger.info(f"General特征维度: {general_features.shape}")
+    logger.info(f"General测试特征维度: {general_features.shape}")
 
     # 预加载专家缓存
     preloaded_caches = _load_all_expert_caches_for_general()
@@ -578,54 +596,49 @@ def run_phase2(args):
 
     EXP11_ROUTER_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 加载训练/验证数据（与exp10 Phase 1相同的划分方式）
-    from src.training.data_loader import (
-        TextDatasetLoader, ImageDatasetLoader, FlowChartDatasetLoader,
+    # 仅加载按 (dataset_version, split='val', model_version, row_ids) 隔离的验证特征与标签，
+    # 并按 group_id/source_id 严格隔离路由器训练与早停/校准集（严禁使用测试集或重复同源样本）。
+    dataset_version = getattr(args, 'dataset_version', DEFAULT_DATASET_VERSION)
+    model_version = getattr(args, 'model_version', 'qwen3-8b-lora-moe')
+    safe_ver = f"{dataset_version}_{model_version}".replace('/', '_').replace(' ', '_')
+
+    general_all = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
+    _, val_general, _ = split_dataset_for_expert(general_all, 'general')
+    if args.test_mode:
+        val_general = val_general[:20]
+    val_row_ids = [d['row_id'] for d in val_general]
+
+    val_feat_path = FEATURE_CACHE_DIR / safe_ver / 'val' / 'general_hidden_states.npz'
+    feat_data = load_feature_cache(
+        val_feat_path,
+        expected_dataset_version=dataset_version,
+        expected_split='val',
+        expected_model_version=model_version,
+        expected_row_ids=val_row_ids,
+        for_router_training=True,
     )
+    if feat_data is None or 'labels' not in feat_data:
+        raise FileNotFoundError(
+            f"Validation router feature/label cache not found: {val_feat_path}. "
+            "Run Exp10 Phase 1 first (strictly on split='val')."
+        )
+    general_features = feat_data['features']
+    general_labels = feat_data['labels']
 
-    # 加载特征缓存
-    all_features = {}
-    all_labels = {}
-    for domain in SPECIALIZED_TYPES:
-        feat_path = FEATURE_CACHE_DIR / f'{domain}_hidden_states.npz'
-        if not feat_path.exists():
-            raise FileNotFoundError(f"特征缓存不存在: {feat_path}，请先运行Exp10 Phase 1")
-        data = np.load(feat_path)
-        all_features[domain] = data['features']
-        all_labels[domain] = data['labels']
+    indexed_records = [
+        dict(rec, _feat_idx=i, _label=int(general_labels[i]))
+        for i, rec in enumerate(val_general)
+    ]
+    router_train_rows, router_val_rows = split_router_groups(indexed_records, val_ratio=0.2, seed=42)
+    train_X = general_features[[r['_feat_idx'] for r in router_train_rows]]
+    train_y = np.array([r['_label'] for r in router_train_rows], dtype=np.int64)
+    val_X = general_features[[r['_feat_idx'] for r in router_val_rows]]
+    val_y = np.array([r['_label'] for r in router_val_rows], dtype=np.int64)
 
-    general_feat_path = FEATURE_CACHE_DIR / 'general_hidden_states.npz'
-    data = np.load(general_feat_path)
-    general_features = data['features']
-    general_labels = data['labels']
-
-    # 构建训练/验证/测试集（与exp10保持一致）
-    val_parts_X, val_parts_y = [], []
-    train_parts_X, train_parts_y = [], []
-    for domain in SPECIALIZED_TYPES:
-        feats = all_features[domain]
-        lbls = all_labels[domain]
-        n = len(feats)
-        n_val = max(1, int(n * 0.2))
-        train_parts_X.append(feats[:-n_val])
-        train_parts_y.append(lbls[:-n_val])
-        val_parts_X.append(feats[-n_val:])
-        val_parts_y.append(lbls[-n_val:])
-
-    n_total_general = len(general_features)
-    n_train_general = int(n_total_general * 0.4)
-    n_val_end = int(n_total_general * 0.8)
-    train_parts_X.append(general_features[:n_train_general])
-    train_parts_y.append(general_labels[:n_train_general])
-    val_parts_X.append(general_features[n_train_general:n_val_end])
-    val_parts_y.append(general_labels[n_train_general:n_val_end])
-
-    train_X = np.concatenate(train_parts_X, axis=0)
-    train_y = np.concatenate(train_parts_y, axis=0)
-    val_X = np.concatenate(val_parts_X, axis=0)
-    val_y = np.concatenate(val_parts_y, axis=0)
-
-    logger.info(f"  训练集: {len(train_X)} 条, 验证集: {len(val_X)} 条")
+    logger.info(
+        f"  路由器训练集(val子集): {len(train_X)} 条 ({len({r['group_id'] for r in router_train_rows})} 组), "
+        f"早停/校准集(val子集): {len(val_X)} 条 ({len({r['group_id'] for r in router_val_rows})} 组)"
+    )
 
     # ── B0: 当前Router基线 ──
     router_results = {}
@@ -1356,6 +1369,10 @@ def main():
                         help='测试模式（少量样本）')
     parser.add_argument('--extract-multilayer', action='store_true',
                         help='启用B1多层特征提取（需要GPU约10分钟）')
+    parser.add_argument('--dataset-version', default=DEFAULT_DATASET_VERSION,
+                        help='Dataset/split version tag for feature and prediction cache isolation.')
+    parser.add_argument('--model-version', default='qwen3-8b-lora-moe',
+                        help='Model/checkpoint version tag for feature and prediction cache isolation.')
     args = parser.parse_args()
 
     logger.info("=" * 80)

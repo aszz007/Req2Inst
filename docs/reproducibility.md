@@ -66,7 +66,19 @@ python scripts/evaluation/recompute_from_caches.py \
    python scripts/download_artifacts.py --group adapters-v4
    # Optional: also download --group adapters-bf16 or --group adapters-legacy
    ```
-5. Prepare source-isolated `Data/` inside `checkpoints/revision_v4_nf4` and execute inference, routing, fusion, MoA, Direct VLM, and full metric scoring:
+5. **Official MLP Top-2 output-level logit fusion** (`Hard`, `General-Only`, `Top-1`, `Top-2 Equal`, `Top-2 Weighted`, zero test-set leakage, fitting strictly on source-grouped validation splits):
+   ```bash
+   # Match --precision to the loaded checkpoint suite:
+   #   --precision fp16 (newly trained Table 1 adapters)
+   #   --precision bf16 (adapters-bf16)
+   #   --precision nf4  (adapters-v4 or adapters-legacy)
+   python scripts/evaluation/experiments/exp10_weighted_output.py make-manifest --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval
+   python scripts/evaluation/experiments/exp10_weighted_output.py fit     --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/DevReferences.json --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision nf4
+   python scripts/evaluation/experiments/exp10_weighted_output.py predict --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision nf4 --fusion-mode logit
+   python scripts/evaluation/experiments/exp10_weighted_output.py score   --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/TestReferences.json
+   ```
+
+6. **Extended NF4 comparison & consensus suite** (`cross64`, `Beam-A1S`, `FB-Whole-MBR`, `MoA`, `DirectVLM`, `ZeroShotJSON`):
    ```bash
    python scripts/evaluation/run_comparison.py prepare  --work checkpoints/revision_v4_nf4
    python scripts/evaluation/run_comparison.py predict  --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
@@ -77,28 +89,25 @@ python scripts/evaluation/recompute_from_caches.py \
    python scripts/evaluation/run_comparison.py evaluate --work checkpoints/revision_v4_nf4 --bert base_models/roberta-large
    ```
 
-For the standalone MLP output-space weighted logit fusion pipeline (zero test-set leakage, fitting strictly on held-out validation splits):
-
-```bash
-python scripts/evaluation/experiments/exp10_weighted_output.py --help
-```
-
 ## 4. Tier C — Full Training from Scratch (GPU)
 
+Train the four individual experts using the official framework defaults (`config/settings.py`: `r=64`, `alpha=128`, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16 + TF32`, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3` for Text/General and `4` for Image/FlowChart) on exact `datasets/splits.csv`:
+
 ```bash
-# Prepare splits, then train all 4 experts + single / specific / tagged / matched (r=256) + MoA + cross64 router
+python scripts/training/lora_moe/train_all_experts.py --all
+# Or train a single expert with optional --lora-preset (conservative | budget_matched | modality_id | attention_only) or --use_4bit:
+python scripts/training/lora_moe/train_text_expert.py
+```
+
+Or run the independent extended NF4 comparison suite (`4` attention projections, effective batch `128`, `cross64`, `Beam-A1S`, `FB-Whole-MBR`, `MoA`):
+
+```bash
 python scripts/evaluation/run_comparison.py prepare --work outputs/train_from_scratch
 python scripts/evaluation/run_comparison.py all \
   --work outputs/train_from_scratch \
   --base base_models/Qwen3-8B \
   --vlm base_models/Qwen3-VL-8B-Instruct \
   --bert base_models/roberta-large
-```
-
-Or train individual experts using the official `datasets/splits.csv` partition:
-
-```bash
-python scripts/training/lora_moe/train_all_experts.py
 ```
 
 ## 5. Evaluation Protocol Contract

@@ -52,6 +52,39 @@
     }
   },
   "experiment_suites": {
+    "official_framework_defaults": {
+      "base_llm": "Qwen/Qwen3-8B",
+      "lora": {
+        "rank": 64,
+        "alpha": 128,
+        "dropout": 0.05,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        "budget_matched_rank": 256,
+        "budget_matched_alpha": 512,
+        "modality_id_rank": 64,
+        "modality_id_alpha": 128
+      },
+      "training": {
+        "effective_batch_size": 16,
+        "precision": "BF16 + TF32",
+        "inference_precision": "FP16",
+        "optimizer": "adamw_torch_fused",
+        "learning_rate": 2e-4,
+        "lr_scheduler": "cosine",
+        "warmup_ratio": 0.1,
+        "max_epochs": 10,
+        "early_stopping_patience": {"text": 3, "general": 3, "image": 4, "flowchart": 4}
+      },
+      "router": {
+        "architecture": "MLP (4096 -> 512 -> 256 -> 4)",
+        "optimizer": "AdamW",
+        "learning_rate": 5e-4,
+        "top_k": 2,
+        "fusion_mode": "output-level weighted logit fusion",
+        "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py"
+      },
+      "note": "Official framework defaults match manuscript Table 1. Archived Release v1.0.0 adapters were actually trained with 4 attention projections ['q_proj', 'k_proj', 'v_proj', 'o_proj'] and their respective precision/batch/epoch settings documented per suite."
+    },
     "round2_nf4_revision_v4": {
       "description": "Primary leak-free revision suite on single RTX 5090, 4-bit NF4, exact source-isolated Train/Val/Test (3,978/497/497), official metrics (ROUGE-L use_stemmer=False >= 0.50, BERTScore roberta-large >= 0.85, Format=3-part).",
       "entrypoint": "scripts/evaluation/run_comparison.py",
@@ -112,9 +145,9 @@
         "RQ1_Table2": "scripts/evaluation/experiments/exp1_baseline_comparison.py",
         "RQ2_Table3": "scripts/evaluation/experiments/exp2_compare_finetuning_methods.py",
         "RQ3_MultiExpert3_vs_4_CrossDomain": "scripts/evaluation/experiments/exp3_moe_architecture_validation.py",
-        "RQ4_LoRA_Hyperparameters": "scripts/evaluation/experiments/exp4_lora_hyperparameter_sensitivity.py",
-        "RQ5_Data_Efficiency": "scripts/evaluation/experiments/exp5_data_efficiency.py",
-        "FewShot": "scripts/evaluation/experiments/exp6_fewshot_learning.py",
+        "RQ4_LoRA_Hyperparameters": "scripts/evaluation/experiments/exp4_lora_hyperparameter_optimization.py",
+        "RQ5_Data_Efficiency": "scripts/evaluation/experiments/exp5_data_efficiency_analysis.py",
+        "FewShot": "scripts/evaluation/experiments/exp6_fewshot_vs_finetuning.py",
         "FlowChart_Hyperparameters": "scripts/evaluation/experiments/exp7_flowchart_hyperparameter_optimization.py",
         "Inference_Efficiency": "scripts/evaluation/experiments/exp8_inference_efficiency.py",
         "Routing_Strategies": "scripts/evaluation/experiments/exp9_routing_strategy.py",

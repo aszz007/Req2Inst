@@ -13,13 +13,14 @@ LoRA训练器 - LoRA-MoE方法的训练实现
 
 import torch
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 from peft import (
     LoraConfig,
     get_peft_model,
     TaskType
 )
 
+from config.settings import get_lora_config
 from src.training.base_trainer import BaseTrainer
 from src.utils.logger import get_logger
 
@@ -42,28 +43,20 @@ class LoRATrainer(BaseTrainer):
                  method_name: str = 'lora_moe',
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
-                 use_4bit: bool = True,
+                 use_4bit: bool = False,
                  use_rtx4090_optimization: bool = True,
                  debug_samples: bool = False,
-                 lora_rank: int = 64,      # ← exp4搜索最优值（原为8）
-                 lora_alpha: int = 128,    # ← exp4搜索最优值（原为16）
-                 lora_dropout: float = 0.05,
+                 lora_rank: Optional[int] = None,
+                 lora_alpha: Optional[int] = None,
+                 lora_dropout: Optional[float] = None,
+                 target_modules: Optional[List[str]] = None,
+                 lora_preset: str = 'conservative',
+                 effective_batch_size: Optional[int] = None,
                  use_domain_templates: bool = False):
         """
-        初始化LoRA训练器
-
-        Args:
-            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
-            base_model_path: 基础模型路径（None则从配置获取）
-            output_dir: 输出目录（None则从配置获取）
-            use_4bit: 是否使用4bit量化训练
-            use_rtx4090_optimization: 是否启用RTX 4090优化
-            debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
-            lora_rank: LoRA秩，默认64（exp4超参数搜索最优值）
-            lora_alpha: LoRA缩放因子，默认128（= 2 × rank，标准比例）
-            lora_dropout: LoRA dropout率，默认0.05
+        初始化LoRA训练器（默认参数读取自 config/settings.py，严格对齐论文 Table 1：
+        r=64, alpha=128, dropout=0.05, 全线性层, 有效 batch=16, BF16+TF32, max_epochs=10）。
         """
-        # 调用父类初始化
         super().__init__(
             expert_type=expert_type,
             method_name=method_name,
@@ -71,74 +64,51 @@ class LoRATrainer(BaseTrainer):
             output_dir=output_dir,
             use_rtx4090_optimization=use_rtx4090_optimization,
             debug_samples=debug_samples,
-            use_domain_templates=use_domain_templates  # 传递给BaseTrainer
+            use_domain_templates=use_domain_templates
         )
 
         self.use_4bit = use_4bit
+        self.lora_cfg = get_lora_config(lora_preset)
 
-        # LoRA超参数（通过构造函数传入，支持实验调整）
-        self.lora_rank = lora_rank
-        self.lora_alpha = lora_alpha
-        self.lora_dropout = lora_dropout
+        # LoRA超参数：优先使用显式参数，否则从 LoRAConfig 真实透传
+        self.lora_rank = int(lora_rank) if lora_rank is not None else self.lora_cfg.rank
+        self.lora_alpha = int(lora_alpha) if lora_alpha is not None else self.lora_cfg.alpha
+        self.lora_dropout = float(lora_dropout) if lora_dropout is not None else self.lora_cfg.dropout
+        self.target_modules = list(target_modules) if target_modules is not None else list(self.lora_cfg.target_modules)
+        self.effective_batch_size = (
+            int(effective_batch_size)
+            if effective_batch_size is not None
+            else self.train_cfg.batch_size * self.train_cfg.gradient_accumulation_steps
+        )
 
-        # 根据模型版本确定target_modules
-        self.target_modules = self._get_target_modules()
-
-        logger.info(f"4bit量化: {use_4bit}")
+        logger.info(f"4bit量化: {use_4bit} (BF16={self.train_cfg.bf16}, TF32={self.train_cfg.tf32})")
         logger.info(f"LoRA配置: rank={self.lora_rank}, alpha={self.lora_alpha}, dropout={self.lora_dropout}")
         logger.info(f"Target modules: {self.target_modules}")
         logger.info("训练稳定性配置:")
-        logger.info("  - 梯度裁剪: max_grad_norm=1.0 (标准设置)")
-        logger.info("  - Warmup比例: 10% (标准设置)")
+        logger.info(f"  - 梯度裁剪: max_grad_norm={self.train_cfg.max_grad_norm}")
+        logger.info(f"  - Warmup比例: {self.train_cfg.warmup_ratio * 100:.0f}%")
         logger.info("  - NaN-aware早停: 自动忽略NaN验证损失")
 
-        # 打印配置
         self._print_training_config()
 
     def _get_batch_config(self):
         """
-        获取LoRA专用的batch配置，针对不同expert优化
-
-        保守配置以避免OOM（基于实际训练OOM分析优化）：
-        - Image (原batch=8出现OOM): batch=2, grad_accum=64
-        - Text (提供更多显存余量): batch=2, grad_accum=64
-        - FlowChart (长序列JSON输入): batch=1, grad_accum=128
-        - General (最长序列): batch=1, grad_accum=128
-
-        保持有效batch=128以保证训练稳定性
-
-        注意：rank=64相比rank=8显存占用约增加2-3GB（adapter参数量8x），
-        RTX 4090 24GB在上述保守配置下仍可安全训练。
-
-        Returns:
-            (batch_size, gradient_accumulation_steps)
+        返回 (micro_batch_size, gradient_accumulation_steps)，严格保证乘积等于
+        TrainingConfig 的有效 batch size（论文 Table 1 默认有效 batch=16）。
         """
-        if self.use_rtx4090_optimization:
-            if self.expert_type in ['image', 'text']:
-                # Image/Text使用保守配置，避免OOM
-                return 2, 64
-            elif self.expert_type in ['flowchart', 'general']:
-                # FlowChart/General使用最保守配置（序列长，JSON重复多）
-                return 1, 128
-            else:
-                return 1, 128
+        eff = max(1, int(self.effective_batch_size))
+        if self.expert_type in ['flowchart', 'general']:
+            micro = 1
         else:
-            return self.train_cfg.batch_size, self.train_cfg.gradient_accumulation_steps
+            micro = min(self.train_cfg.batch_size, eff)
+            while micro > 1 and eff % micro != 0:
+                micro -= 1
+        grad_accum = max(1, eff // micro)
+        return micro, grad_accum
 
     def _get_target_modules(self) -> list:
-        """
-        根据模型版本自动选择target_modules
-
-        Returns:
-            list: target_modules列表
-        """
-        if self.model_version == 'qwen3_8b':
-            # Qwen3-8B使用新的注意力层命名
-            return ["q_proj", "k_proj", "v_proj", "o_proj"]
-        else:
-            # 默认使用Qwen3的命名
-            logger.warning(f"未知模型版本 {self.model_version}，使用Qwen3默认配置")
-            return ["q_proj", "k_proj", "v_proj", "o_proj"]
+        """返回生效的 LoRA target_modules（直接透传自 LoRAConfig 或构造函数覆写）。"""
+        return list(self.target_modules)
 
     def setup_model(self) -> bool:
         """

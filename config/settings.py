@@ -6,8 +6,27 @@
 
 import torch
 from pathlib import Path
-from dataclasses import dataclass
-from typing import List, Optional
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+ALL_LINEAR_TARGET_MODULES: Tuple[str, ...] = (
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj",
+)
+# Archived Release v1.0.0 adapters (RevisionV4 NF4, Round 1 BF16, Legacy Exp2)
+# were trained with these 4 attention projections; kept explicitly separate from
+# the official framework default (ALL_LINEAR_TARGET_MODULES).
+ATTENTION_TARGET_MODULES: Tuple[str, ...] = (
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+)
 
 @dataclass
 class ModelConfig:
@@ -382,48 +401,79 @@ class LoRAConfig:
 
     def __post_init__(self):
         """
-        设置默认目标模块
-
-        注意：Qwen3-8B 使用 ["q_proj", "k_proj", "v_proj", "o_proj"]
-        所有Expert统一使用此配置。
+        设置默认目标模块（论文正文配置：Qwen3-8B 全线性层）。
+        注：已发布历史权重（Release v1.0.0）实际仅注入 ATTENTION_TARGET_MODULES
+        （q/k/v/o_proj），切勿将已有历史权重标注为全线性层训练。
         """
         if self.target_modules is None:
-            # Qwen3-8B 标准注意力层命名
-            self.target_modules = [
-                "q_proj",  # Query投影层
-                "k_proj",  # Key投影层
-                "v_proj",  # Value投影层
-                "o_proj",  # Output投影层
-            ]
+            self.target_modules = list(ALL_LINEAR_TARGET_MODULES)
 
     @classmethod
     def get_conservative_config(cls):
-        """保守配置（较小的rank，适合数据量小的场景）"""
-        return cls(rank=64, alpha=128, dropout=0.05)
+        """正文标准 Multi-Expert LoRA 配置（r=64, alpha=128, dropout=0.05, 全线性层）"""
+        return cls(rank=64, alpha=128, dropout=0.05, target_modules=list(ALL_LINEAR_TARGET_MODULES))
+
+    @classmethod
+    def get_budget_matched_config(cls):
+        """Budget-Matched 单 LoRA 配置（r=256, alpha=512, dropout=0.05, 全线性层）"""
+        return cls(rank=256, alpha=512, dropout=0.05, target_modules=list(ALL_LINEAR_TARGET_MODULES))
+
+    @classmethod
+    def get_modality_id_config(cls):
+        """Modality-ID 单 LoRA 配置（r=64, alpha=128, dropout=0.05, 全线性层）"""
+        return cls(rank=64, alpha=128, dropout=0.05, target_modules=list(ALL_LINEAR_TARGET_MODULES))
+
+    @classmethod
+    def get_attention_only_config(cls, rank: int = 64, alpha: int = 128, dropout: float = 0.05):
+        """历史已发布权重使用的 4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj）"""
+        return cls(rank=rank, alpha=alpha, dropout=dropout, target_modules=list(ATTENTION_TARGET_MODULES))
 
     @classmethod
     def get_aggressive_config(cls):
-        """激进配置（较大的rank，适合数据量充足的场景）"""
-        return cls(rank=16, alpha=32, dropout=0.1)
+        """小秩实验配置（r=16, alpha=32, dropout=0.1）"""
+        return cls(rank=16, alpha=32, dropout=0.1, target_modules=list(ALL_LINEAR_TARGET_MODULES))
+
+
+@dataclass
+class RouterConfig:
+    """正文 MLP Router 训练与路由配置（AdamW, lr=5e-4, Top-2 输出级 Logit 融合）"""
+
+    optimizer: str = "adamw"
+    learning_rate: float = 5e-4
+    weight_decay: float = 1e-2
+    hidden_dims: Tuple[int, int] = (512, 256)
+    num_experts: int = 4
+    top_k: int = 2
+    fusion_mode: str = "logit"
 
 
 @dataclass
 class TrainingConfig:
-    """训练配置"""
+    """训练配置（默认严格遵循论文 Table 1 正式框架设置）"""
 
-    # ==================== 基础配置 ====================
-    batch_size: int = 8
-    gradient_accumulation_steps: int = 2
-    num_epochs: int = 3
+    # ==================== 基础配置（有效 batch = 16）====================
+    batch_size: int = 2
+    gradient_accumulation_steps: int = 8
+    num_epochs: int = 10
     learning_rate: float = 2e-4
 
     # ==================== 优化器配置 ====================
-    optimizer: str = "adamw_torch"
+    optimizer: str = "adamw_torch_fused"
     weight_decay: float = 0.01
     warmup_ratio: float = 0.1
 
     # ==================== 学习率调度 ====================
     lr_scheduler_type: str = "cosine"
+
+    # ==================== 早停耐心（按领域）====================
+    early_stopping_patience_by_expert: Dict[str, int] = field(
+        default_factory=lambda: {
+            "text": 3,
+            "general": 3,
+            "image": 4,
+            "flowchart": 4,
+        }
+    )
 
     # ==================== 日志与保存 ====================
     logging_steps: int = 10
@@ -434,14 +484,17 @@ class TrainingConfig:
     evaluation_strategy: str = "steps"
     eval_steps: int = 100
 
-    # ==================== 其他配置 ====================
-    fp16: bool = True  # 混合精度训练
+    # ==================== 精度配置（BF16+TF32 训练，FP16 推理）====================
+    bf16: bool = True
+    tf32: bool = True
+    fp16: bool = False
+    inference_dtype: str = "float16"
     max_grad_norm: float = 1.0
     seed: int = 42
     max_seq_length: int = 2048  # 支持长文本样本（FlowChart和Text数据集包含1000+ tokens的样本）
 
     # ==================== 数据集划分比例 ====================
-    # 文本数据集（2400条）
+    # 文本数据集（2472条）
     text_train_ratio: float = 0.8
     text_val_ratio: float = 0.1
     text_test_ratio: float = 0.1
@@ -458,15 +511,16 @@ class TrainingConfig:
 
 @dataclass
 class TrainingConfig4090:
-    """针对RTX 4090优化的训练配置"""
+    """针对RTX 4090优化的训练配置（保持与论文 Table 1 一致）"""
 
-    # ===== 基础训练参数（4090优化）=====
+    # ===== 基础训练参数（4090优化，有效batch=16）=====
     batch_size = 8  # 从4提升到8（4090显存充足）
     gradient_accumulation_steps = 2  # 从4降到2（保持有效batch=16）
-    num_epochs = 3
+    num_epochs = 10
     learning_rate = 2e-4
     weight_decay = 0.01
     warmup_ratio = 0.1
+    lr_scheduler_type = "cosine"
     max_seq_length = 2048  # 支持长文本（FlowChart和Text数据集包含长样本）
 
     # ===== 4090专属优化 =====
@@ -906,23 +960,29 @@ def get_lora_config(config_type: str = "conservative") -> LoRAConfig:
     获取LoRA配置
 
     Args:
-        config_type: 'conservative' 或 'aggressive'
+        config_type: 'conservative' (默认正文 r=64 全线性层), 'budget_matched' (r=256),
+                     'modality_id' (r=64), 'attention_only' (历史权重 q/k/v/o_proj), 'aggressive' (r=16)
     """
-    global _lora_config
-    if _lora_config is None:
-        if config_type == "aggressive":
-            _lora_config = LoRAConfig.get_aggressive_config()
-        else:
-            _lora_config = LoRAConfig.get_conservative_config()
-    return _lora_config
+    key = (config_type or "conservative").strip().lower()
+    if key == "budget_matched":
+        return LoRAConfig.get_budget_matched_config()
+    if key == "modality_id":
+        return LoRAConfig.get_modality_id_config()
+    if key == "attention_only":
+        return LoRAConfig.get_attention_only_config()
+    if key == "aggressive":
+        return LoRAConfig.get_aggressive_config()
+    return LoRAConfig.get_conservative_config()
+
+
+def get_router_config() -> RouterConfig:
+    """获取 MLP Router 默认配置（AdamW, lr=5e-4, Top-2 输出级 Logit 融合）"""
+    return RouterConfig()
 
 
 def get_training_config() -> TrainingConfig:
-    """获取训练配置单例"""
-    global _training_config
-    if _training_config is None:
-        _training_config = TrainingConfig()
-    return _training_config
+    """获取训练配置（每次返回独立实例，避免全局状态相互污染）"""
+    return TrainingConfig()
 
 
 def get_ptuning_config(config_type: str = "default") -> PTuningV2Config:

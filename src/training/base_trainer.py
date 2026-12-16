@@ -351,21 +351,23 @@ class BaseTrainer(ABC):
         try:
             logger.info("加载基础模型...")
 
+            use_bf16 = bool(getattr(self.train_cfg, 'bf16', True) or self.use_rtx4090_optimization)
+            load_dtype = torch.bfloat16 if use_bf16 else torch.float16
             quantization_config = None
             if use_4bit:
                 quantization_config = BitsAndBytesConfig(
                     load_in_4bit=True,
-                    bnb_4bit_compute_dtype=torch.bfloat16 if self.use_rtx4090_optimization else torch.float16,
+                    bnb_4bit_compute_dtype=load_dtype,
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_quant_type="nf4"
                 )
-                logger.info("启用4bit量化")
+                logger.info("启用4bit量化 (NF4)")
 
             model_kwargs = {
                 'pretrained_model_name_or_path': self.base_model_path,
                 'trust_remote_code': True,
                 'device_map': 'auto',
-                'dtype': torch.bfloat16 if self.use_rtx4090_optimization else torch.float16,
+                'dtype': load_dtype,
                 # Use PyTorch SDPA (memory-efficient attention) to reduce attention
                 # activation memory from O(n^2) to O(n). This is critical for
                 # p_tuning and prompt_tuning which disable gradient checkpointing,
@@ -543,13 +545,14 @@ class BaseTrainer(ABC):
             logger.info(f"  验证集: {len(self.val_dataset)}条")
             logger.info(f"  测试集: {len(self.test_dataset)}条")
 
-            # 根据实际数据量重新计算epochs（如果未设置环境变量）
-            if not self.epochs_from_env:
+            # 保留 TrainingConfig 设定的最大训练轮数（正文默认 max_epochs=10 + 早停）；
+            # 仅当显式设置自适应轮数开关时才按数据量覆盖。
+            if getattr(self, 'use_adaptive_epochs', False) and not self.epochs_from_env:
                 calculated_epochs = self._get_num_epochs_from_data()
                 self.train_cfg.num_epochs = calculated_epochs
                 logger.info(f"根据数据量自动设置训练轮数: {calculated_epochs}")
             else:
-                logger.info(f"使用环境变量指定的训练轮数: {self.train_cfg.num_epochs}")
+                logger.info(f"使用配置最大训练轮数: {self.train_cfg.num_epochs}")
 
             return True
 
@@ -571,21 +574,16 @@ class BaseTrainer(ABC):
 
     def _get_early_stopping_patience(self) -> int:
         """
-        根据专家类型和数据量确定早停patience
-
-        Returns:
-            int: patience值
+        从 TrainingConfig 读取按领域配置的早停 patience（默认 Text/General=3, Image/FlowChart=4）。
         """
-        data_size = len(self.train_dataset) if self.train_dataset else 0
-
-        if self.expert_type == 'text' or self.expert_type == 'general':
-            return 3
-        elif self.expert_type == 'image':
-            return 4
-        elif self.expert_type == 'flowchart':
-            return 4
-        else:
-            return 3
+        patience_map = getattr(self.train_cfg, 'early_stopping_patience_by_expert', None) or {
+            'text': 3,
+            'general': 3,
+            'image': 4,
+            'flowchart': 4,
+        }
+        key = 'flowchart' if self.expert_type == 'uml' else self.expert_type
+        return int(patience_map.get(key, 3))
 
     def _get_eval_steps(self) -> int:
         """
@@ -730,24 +728,26 @@ class BaseTrainer(ABC):
             early_stopping_patience = self._get_early_stopping_patience()
             eval_steps = self._get_eval_steps()
 
-            # 计算warmup步数
+            # 计算warmup步数（直接读取 TrainingConfig）
             num_train_samples = len(self.train_dataset)
-            steps_per_epoch = num_train_samples // (batch_size * gradient_accumulation_steps)
+            steps_per_epoch = max(1, num_train_samples // (batch_size * gradient_accumulation_steps))
             total_steps = steps_per_epoch * self.train_cfg.num_epochs
 
-            # P-Tuning v2和Prompt Tuning：标准warmup比例
-            warmup_ratio = 0.1
-
+            warmup_ratio = float(getattr(self.train_cfg, 'warmup_ratio', 0.1))
             warmup_steps = int(total_steps * warmup_ratio)
+            lr_scheduler_type = getattr(self.train_cfg, 'lr_scheduler_type', 'cosine')
+            weight_decay = float(getattr(self.train_cfg, 'weight_decay', 0.01))
+            configured_optim = getattr(self.train_cfg, 'optimizer', 'adamw_torch_fused')
+            optim_name = configured_optim if torch.cuda.is_available() else 'adamw_torch'
 
             logger.info(f"训练步数配置:")
             logger.info(f"  每epoch步数: {steps_per_epoch}")
             logger.info(f"  总训练步数: {total_steps}")
-            logger.info(f"  Warmup步数: {warmup_steps}")
+            logger.info(f"  Warmup步数: {warmup_steps} ({warmup_ratio*100:.0f}%)")
             logger.info(f"  验证频率: 每{eval_steps}步")
             logger.info(f"  早停patience: {early_stopping_patience}")
 
-            # 配置TrainingArguments
+            # 配置TrainingArguments（确保 TrainingConfig 全参数真实传入）
             training_args_dict = {
                 'output_dir': str(self.checkpoint_dir),
                 'num_train_epochs': self.train_cfg.num_epochs,
@@ -755,9 +755,10 @@ class BaseTrainer(ABC):
                 'per_device_eval_batch_size': batch_size,
                 'gradient_accumulation_steps': gradient_accumulation_steps,
                 'learning_rate': self.train_cfg.learning_rate,
-                'weight_decay': 0.01,
-                'lr_scheduler_type': 'cosine',
+                'weight_decay': weight_decay,
+                'lr_scheduler_type': lr_scheduler_type,
                 'warmup_steps': warmup_steps,
+                'optim': optim_name,
                 'logging_steps': 1,
                 'eval_steps': eval_steps,
                 'save_steps': eval_steps,
@@ -817,20 +818,14 @@ class BaseTrainer(ABC):
                     prefetch_factor = 4
 
                 training_args_dict.update({
-                    'bf16': True,
-                    'tf32': True,
-                    'optim': 'adamw_torch_fused',
+                    'bf16': bool(getattr(self.train_cfg, 'bf16', True)),
+                    'tf32': bool(getattr(self.train_cfg, 'tf32', True)),
+                    'optim': optim_name,
                     'dataloader_num_workers': num_workers,
                     'dataloader_prefetch_factor': prefetch_factor,
                 })
 
-                # P-Tuning/Prompt Tuning: prefix encoder is float32 by default.
-                # Training uses torch.autocast(bfloat16) which silently casts it,
-                # but eval skips autocast when bf16_full_eval=False (the default),
-                # causing a float32/bfloat16 dtype mismatch in attention that
-                # produces NaN eval_loss. Setting bf16_full_eval=True makes eval
-                # use the same precision context as training.
-                if self.method_name in ['p_tuning', 'prompt_tuning']:
+                if self.method_name in ['p_tuning', 'prompt_tuning'] and training_args_dict.get('bf16'):
                     training_args_dict['bf16_full_eval'] = True
                     logger.info(f"{self.method_name}: 启用bf16_full_eval=True，确保eval与训练精度一致，防止NaN验证损失")
 
@@ -838,11 +833,16 @@ class BaseTrainer(ABC):
                     logger.info(f"使用减少的dataloader workers: {num_workers} (显存优化)")
             else:
                 if torch.cuda.is_available():
-                    training_args_dict['fp16'] = True
-                    # Same precision consistency fix for fp16 mode
+                    use_bf16 = bool(getattr(self.train_cfg, 'bf16', True))
+                    use_tf32 = bool(getattr(self.train_cfg, 'tf32', True))
+                    training_args_dict['bf16'] = use_bf16
+                    training_args_dict['tf32'] = use_tf32
+                    training_args_dict['fp16'] = (not use_bf16) and bool(getattr(self.train_cfg, 'fp16', False))
                     if self.method_name in ['p_tuning', 'prompt_tuning']:
-                        training_args_dict['fp16_full_eval'] = True
-                        logger.info(f"{self.method_name}: 启用fp16_full_eval=True，确保eval与训练精度一致，防止NaN验证损失")
+                        if training_args_dict['bf16']:
+                            training_args_dict['bf16_full_eval'] = True
+                        elif training_args_dict['fp16']:
+                            training_args_dict['fp16_full_eval'] = True
 
             training_args = TrainingArguments(**training_args_dict)
 

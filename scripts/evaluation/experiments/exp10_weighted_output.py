@@ -20,8 +20,21 @@ DOMAINS = ('text', 'image', 'flowchart', 'uml')
 EXPERTS = ('text', 'image', 'flowchart', 'general')
 SPLITS = ('train', 'validation', 'test')
 FUSION_CANDIDATES = (('logit', 1.0), ('logit', 0.5), ('logit', 2.0), ('probability', 1.0))
-BASE = ROOT / 'base_models/qwen3-8B/Qwen/Qwen3-8B'
+BASE = ROOT / 'base_models/Qwen3-8B'
 ADAPTERS = ROOT / 'checkpoints/lora_moe'
+
+
+def _resolve_adapter_dir(adapters_root: Path, expert: str) -> Path:
+    """Resolve both public (`flowchart_expert`/`flowchart`) and archived (`uml_expert`/`uml`) adapter folders."""
+    candidates = [adapters_root / f'{expert}_expert', adapters_root / expert]
+    if expert == 'flowchart':
+        candidates.extend([adapters_root / 'uml_expert', adapters_root / 'uml'])
+    for cand in candidates:
+        if (cand / 'adapter_config.json').is_file():
+            return cand
+    raise FileNotFoundError(
+        f"Adapter for expert '{expert}' not found under {adapters_root} (checked {[c.name for c in candidates]})"
+    )
 
 
 def digest(value):
@@ -125,12 +138,19 @@ def model_assets(args):
     model_files = ['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json', *weight_files]
     adapters = {}
     for expert in EXPERTS:
-        path = args.adapters / f'{expert}_expert'
+        path = _resolve_adapter_dir(args.adapters, expert)
         config = read_json(path / 'adapter_config.json')
         base_name = re.split(r'[/\\]', config['base_model_name_or_path'].rstrip('/\\'))[-1]
         if config['peft_type'] != 'LORA' or base_name != args.base.name:
             raise ValueError(f'Incompatible adapter metadata for {expert}: {base_name}')
-        adapters[expert] = {name: file_digest(path / name) for name in ('adapter_config.json', 'adapter_model.safetensors')}
+        adapters[expert] = {
+            'dir': path.name,
+            'r': config.get('r'),
+            'lora_alpha': config.get('lora_alpha'),
+            'target_modules': sorted(config.get('target_modules') or []),
+            'adapter_config.json': file_digest(path / 'adapter_config.json'),
+            'adapter_model.safetensors': file_digest(path / 'adapter_model.safetensors'),
+        }
     return {'base': {name: file_digest(args.base / name) for name in model_files}, 'adapters': adapters}
 
 
@@ -158,7 +178,7 @@ def load_decoder(args):
         raise RuntimeError('CUDA requested but PyTorch cannot access it')
     if args.device == 'cpu' and args.precision != 'fp32':
         raise ValueError('CPU execution requires --precision fp32')
-    dtype = {'nf4': torch.float16, 'bf16': torch.bfloat16, 'fp32': torch.float32}[args.precision]
+    dtype = {'fp16': torch.float16, 'nf4': torch.float16, 'bf16': torch.bfloat16, 'fp32': torch.float32}[args.precision]
     config = {}
     if args.precision == 'nf4':
         config['quantization_config'] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype,
@@ -166,9 +186,9 @@ def load_decoder(args):
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True, padding_side='left')
     base = AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=dtype,
                                                 device_map={'': args.device}, **config)
-    model = PeftModel.from_pretrained(base, args.adapters / 'text_expert', adapter_name='text', local_files_only=True)
+    model = PeftModel.from_pretrained(base, _resolve_adapter_dir(args.adapters, 'text'), adapter_name='text', local_files_only=True)
     for expert in EXPERTS[1:]:
-        model.load_adapter(args.adapters / f'{expert}_expert', adapter_name=expert, local_files_only=True)
+        model.load_adapter(_resolve_adapter_dir(args.adapters, expert), adapter_name=expert, local_files_only=True)
     return WeightedDecoder(model, tokenizer, args.max_prompt_tokens, args.max_new_tokens)
 
 
@@ -220,14 +240,20 @@ def train_router(features, scores, n_train, seed, epochs):
     import torch
     from torch.nn import functional as F
 
+    from config.settings import get_router_config
     from src.routing.learned_router import RouterMLP
 
+    router_cfg = get_router_config()
     torch.manual_seed(seed)
     router = RouterMLP(input_dim=features.shape[1])
     x = torch.from_numpy(features).to(router.device)
     quality = torch.tensor(np.asarray(scores), dtype=torch.float32, device=router.device)
     targets = (quality / 0.05).softmax(-1)
-    optimizer = torch.optim.AdamW(router.model.parameters(), lr=5e-4)
+    optimizer = torch.optim.AdamW(
+        router.model.parameters(),
+        lr=router_cfg.learning_rate,
+        weight_decay=router_cfg.weight_decay,
+    )
     best_score, best_state = -1.0, None
     best_epoch = None
     for epoch in range(1, epochs + 1):
@@ -247,10 +273,15 @@ def train_router(features, scores, n_train, seed, epochs):
     return router, {'epoch': best_epoch, 'validation_top1_rougeL': best_score}
 
 
-def quality_scorer():
+def equal_top2_routes(weighted_routes):
+    """Assign equal 0.5 / 0.5 weights to the exact same Top-2 experts chosen by the router."""
+    return [[(route[0][0], 0.5), (route[1][0], 0.5)] for route in weighted_routes]
+
+
+def quality_scorer(use_stemmer=False):
     from rouge_score.rouge_scorer import RougeScorer
 
-    scorer = RougeScorer(['rougeL'], use_stemmer=True)
+    scorer = RougeScorer(['rougeL'], use_stemmer=use_stemmer)
     return lambda reference, prediction: scorer.score(reference, prediction)['rougeL'].fmeasure
 
 
@@ -321,12 +352,15 @@ def predict(args, manifest, rows, prompts, binding, runtime, decoder):
     probabilities = router.predict_proba(features)
     routing_seconds = perf_counter() - started
     chosen = fitted['selected']
+    fusion_mode = args.fusion_mode if args.fusion_mode != 'auto' else chosen['mode']
     fused = top2_routes(probabilities, chosen['temperature'])
+    equal_fused = equal_top2_routes(fused)
     methods = {
-        'hard_by_domain': ([[(row['domain'], 1.0)] for row in rows], 'logit'),
+        'hard_by_domain': ([[('flowchart' if row['domain'] == 'uml' else row['domain'], 1.0)] for row in rows], 'logit'),
         'general_only': (single('general', rows), 'logit'),
         'learned_top1': ([[(route[0][0], 1.0)] for route in fused], 'logit'),
-        'weighted_top2': (fused, chosen['mode']),
+        'equal_top2': (equal_fused, fusion_mode),
+        'weighted_top2': (fused, fusion_mode),
     }
     outputs = {}
     for name, (routes, mode) in methods.items():
@@ -361,7 +395,7 @@ def score_run(args):
         groups[row['group_id']].append(index)
         domains[row['domain']].append(index)
     per_method, summary = {}, {}
-    if set(predictions['outputs']) != {'hard_by_domain', 'general_only', 'learned_top1', 'weighted_top2'}:
+    if set(predictions['outputs']) != {'hard_by_domain', 'general_only', 'learned_top1', 'equal_top2', 'weighted_top2'}:
         raise ValueError('Prediction artifact is missing a paired method')
     for name, outputs in predictions['outputs'].items():
         if [item['id'] for item in outputs] != ids:
@@ -411,29 +445,42 @@ def score_run(args):
 
 
 def make_diagnostic(args):
+    """Build a strict source-isolated manifest using val for router train/validation and test strictly for test."""
+    from src.baselines.inference_utils import split_router_groups
     from src.training.data_loader import GeneralDatasetLoader, split_dataset_for_expert
 
-    # Historical holdout rows are suitable for integration checks only.
-    _, _, historical = split_dataset_for_expert(GeneralDatasetLoader().load_all_data(), 'general')
+    _, val_rows, test_rows = split_dataset_for_expert(GeneralDatasetLoader(use_domain_templates=True).load_all_data(), 'general')
+    router_train, router_val = split_router_groups(val_rows, val_ratio=0.25, seed=args.seed)
+
+    def _pick(pool, split_name, limit_per_domain):
+        chosen = []
+        counts = Counter()
+        for item in pool:
+            domain = item['domain']
+            if limit_per_domain and counts[domain] >= limit_per_domain:
+                continue
+            counts[domain] += 1
+            chosen.append((split_name, item))
+        return chosen
+
+    limit = args.per_domain if args.stage == 'make-diagnostic' else 0
+    selected = _pick(router_train, 'train', limit) + _pick(router_val, 'validation', limit) + _pick(test_rows, 'test', limit)
+
     rows = []
     refs = {'DevReferences.json': {}, 'TestReferences.json': {}}
-    seen = set()
-    counts = Counter()
-    for item in historical:
-        domain = item['data_type']
-        key = input_key(item['input'])
-        if key in seen or counts[domain] >= len(SPLITS) * args.per_domain:
-            continue
-        seen.add(key)
-        split = SPLITS[counts[domain] // args.per_domain]
-        counts[domain] += 1
-        sample_id = digest([domain, item['input']])
-        rows.append({'id': sample_id, 'group_id': digest(key), 'split': split, 'domain': domain, 'input': item['input']})
-        name = 'TestReferences.json' if split == 'test' else 'DevReferences.json'
-        refs[name][sample_id] = {'input_sha256': digest(item['input']), 'reference': item['output']}
-    if any(counts[domain] != len(SPLITS) * args.per_domain for domain in DOMAINS):
-        raise ValueError('Insufficient distinct diagnostic rows')
-    write_json(args.manifest, {'purpose': 'diagnostic', 'rows': rows})
+    for split_name, item in selected:
+        sample_id = item['row_id']
+        rows.append({
+            'id': sample_id,
+            'group_id': item['group_id'],
+            'split': split_name,
+            'domain': item['domain'],
+            'input': item['input'],
+        })
+        ref_file = 'TestReferences.json' if split_name == 'test' else 'DevReferences.json'
+        refs[ref_file][sample_id] = {'input_sha256': digest(item['input']), 'reference': item['output']}
+    purpose = 'diagnostic' if args.stage == 'make-diagnostic' else 'evaluation'
+    write_json(args.manifest, {'purpose': purpose, 'rows': rows})
     for name, values in refs.items():
         write_json(args.work / name, values)
 
@@ -491,14 +538,25 @@ def positive_int(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=('make-diagnostic', 'verify', 'fit', 'predict', 'score'))
+    parser.add_argument('stage', choices=('make-manifest', 'make-diagnostic', 'verify', 'fit', 'predict', 'score'))
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--references', type=Path)
     parser.add_argument('--base', type=Path, default=BASE)
     parser.add_argument('--adapters', type=Path, default=ADAPTERS)
     parser.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
-    parser.add_argument('--precision', choices=('nf4', 'bf16', 'fp32'), default='nf4')
+    parser.add_argument(
+        '--precision',
+        choices=('fp16', 'bf16', 'nf4', 'fp32'),
+        default='fp16',
+        help='Inference precision (fp16 matches manuscript Table 1; use bf16 for Round 1 BF16 adapters or nf4 for 4-bit NF4 adapters)',
+    )
+    parser.add_argument(
+        '--fusion-mode',
+        choices=('logit', 'probability', 'auto'),
+        default='logit',
+        help='Output fusion mode (logit = official manuscript output-level logit fusion; probability = softmax mixture; auto = validation-selected)',
+    )
     parser.add_argument('--batch-size', type=positive_int, default=1)
     parser.add_argument('--max-new-tokens', type=positive_int, default=450)
     parser.add_argument('--max-prompt-tokens', type=positive_int, default=4096)
@@ -509,7 +567,7 @@ def main():
     expects_refs = args.stage in ('fit', 'score')
     if expects_refs != (args.references is not None):
         parser.error('--references is required for fit and score only')
-    if args.stage == 'make-diagnostic':
+    if args.stage in ('make-manifest', 'make-diagnostic'):
         make_diagnostic(args)
     elif args.stage == 'score':
         score_run(args)

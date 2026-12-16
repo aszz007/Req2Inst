@@ -17,7 +17,9 @@ from .data_loader import (
     InstructionDataCollator,
 
     # 工具函数
-    split_dataset,
+    EXPECTED_SPLIT_COUNTS,
+    load_official_splits,
+    split_dataset_by_table,
     split_dataset_for_expert,
     create_dataloader,
 )
@@ -39,7 +41,9 @@ __all__ = [
     'InstructionDataCollator',
 
     # 工具函数
-    'split_dataset',
+    'EXPECTED_SPLIT_COUNTS',
+    'load_official_splits',
+    'split_dataset_by_table',
     'split_dataset_for_expert',
     'create_dataloader',
 

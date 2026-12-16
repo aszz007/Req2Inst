@@ -68,10 +68,16 @@ import numpy as np
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import seaborn as sns
+try:
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None
+try:
+    import seaborn as sns
+except ImportError:
+    sns = None
 
 from config.settings import get_path_config
 from src.training.data_loader import (
@@ -79,7 +85,10 @@ from src.training.data_loader import (
     GeneralDatasetLoader, split_dataset_for_expert,
 )
 from src.baselines.inference_utils import (
+    DEFAULT_DATASET_VERSION,
     save_predictions_cache, load_predictions_cache,
+    save_feature_cache, load_feature_cache,
+    split_router_groups,
     compute_all_metrics, save_experiment_results,
 )
 from src.utils.logger import get_logger
@@ -233,8 +242,13 @@ def _load_split_data(expert_type, split='test'):
         data = FlowChartDatasetLoader().load_csv_file()
     else:
         data = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
-    train_data, val_data, test_data = split_dataset_for_expert(data, expert_type, use_official_splits=True)
+    train_data, val_data, test_data = split_dataset_for_expert(data, expert_type)
     return {'train': train_data, 'val': val_data, 'test': test_data}[split]
+
+
+def _feature_cache_path(split: str, domain: str, dataset_version: str, model_version: str) -> Path:
+    safe_ver = f"{dataset_version}_{model_version}".replace('/', '_').replace(' ', '_')
+    return FEATURE_CACHE_DIR / safe_ver / split / f'{domain}_hidden_states.npz'
 
 
 def _load_test_data(expert_type):
@@ -271,156 +285,104 @@ def _load_exp9_results():
 
 def run_phase1(args, exp9_phase1):
     """
-    Phase 1: 提取特征 + 训练Learned Router
+    Phase 1: 提取验证集特征 + 训练 Learned Router（严格零测试集泄露）
 
-    训练集: text_test + image_test + flowchart_test 的Oracle标签（共~498条）
-    验证集: general_test 前80%（约398条）
-
-    Returns:
-        Dict: phase1结果（路由准确率、训练历史等）
+    约束：
+      - 仅使用官方 `datasets/splits.csv` 的 `val` 分区提取特征并构造路由器监督标签；
+        `test` 分区与路由器训练、早停、调参、校准完全隔离。
+      - `General` 与专域在 `val` 分区按规范 `row_id` 去重，并严格按 `group_id`/`source_id`
+        划分为路由器训练折与早停验证折，杜绝同源样本跨分区重复进入。
+      - 特征与预测缓存按 `(dataset_version, split, model_version, row_ids)` 强隔离。
     """
     logger.info("=" * 80)
-    logger.info("Phase 1: 特征提取 + Learned Router训练")
+    logger.info("Phase 1: Validation 特征提取 + Learned Router 训练（严格零测试集泄露）")
     logger.info("=" * 80)
 
     EXP_DIR.mkdir(parents=True, exist_ok=True)
     FEATURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ROUTER_CKPT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # ── 步骤1: 加载路由器拟合分区 ──
-    # 正式复现模式严格禁止在独立测试集上训练/调参路由器（避免数据泄漏）。
-    # 默认使用官方 datasets/splits.csv 的 validation 分区进行路由器训练与早停；
-    # 仅在显式指定 --legacy-test-split 时复现历史实验流程（并打印明确警告）。
-    if not getattr(args, 'legacy_test_split', False):
-        logger.info("\n--- 步骤1: 加载 Validation 分区（零测试集泄露模式） ---")
-        logger.info(
-            "注意: 独立测试集与路由器训练/校准严格隔离。"
-            "如需端到端零泄露 MLP 输出融合或 cross64 路由，也可直接运行 "
-            "`scripts/evaluation/experiments/exp10_weighted_output.py` 或 "
-            "`scripts/evaluation/run_comparison.py router`。"
+    dataset_version = getattr(args, 'dataset_version', DEFAULT_DATASET_VERSION)
+    model_version = getattr(args, 'model_version', 'qwen3-8b-lora-moe')
+    router_split = 'val'
+
+    logger.info("\n--- 步骤1: 加载 Validation 分区（独立测试集完全封存） ---")
+    logger.info(
+        "提示: 如需按论文标准执行无泄露 MLP Top-1 / Top-2 Equal / Top-2 Weighted 输出级 logit 融合，"
+        "推荐直接使用 `scripts/evaluation/experiments/exp10_weighted_output.py`。"
+    )
+
+    val_general = _load_split_data('general', split=router_split)
+    if args.test_mode:
+        val_general = val_general[:20]
+    row_ids = [d['row_id'] for d in val_general]
+    logger.info(f"  general (val, 去重全量三域): {len(val_general)} 条")
+
+    # ── 步骤2: 提取或加载带版本隔离的 Validation 特征缓存 ──
+    logger.info("\n--- 步骤2: Validation 特征提取（按版本/分区/样本ID强隔离） ---")
+    val_feat_path = _feature_cache_path(router_split, 'general', dataset_version, model_version)
+    cached_feat = None
+    if val_feat_path.exists() and not args.force_regenerate:
+        cached_feat = load_feature_cache(
+            val_feat_path,
+            expected_dataset_version=dataset_version,
+            expected_split=router_split,
+            expected_model_version=model_version,
+            expected_row_ids=row_ids,
+            for_router_training=True,
         )
-        router_split = 'val'
+
+    if cached_feat is not None and 'labels' in cached_feat:
+        logger.info(f"  [缓存] 已验证加载 val 特征: {val_feat_path}")
+        general_features = cached_feat['features']
+        general_labels = cached_feat['labels']
     else:
-        logger.warning(
-            "[LEGACY MODE] --legacy-test-split 已启用：历史 Exp10 Phase 1 在测试集上重建 Oracle 标签并切分训练路由器，"
-            "存在测试集交叉使用风险，仅限历史审计，不得作为正式独立测试评估。"
-        )
-        router_split = 'test'
-
-    test_datasets = {}
-    for et in ALL_TYPES:
-        test_datasets[et] = _load_split_data(et, split=router_split)
-        logger.info(f"  {et} ({router_split}): {len(test_datasets[et])} 条")
-
-    # ── 步骤2: 提取或加载特征缓存 ──
-    logger.info("\n--- 步骤2: 特征提取 ---")
-
-    all_features = {}
-    all_labels = {}
-
-    # 加载基础模型（仅用于特征提取，不加载LoRA）
-    from models.language_model import LanguageModel
-    lm = LanguageModel(use_4bit=True)
-    base_model = lm.model
-    tokenizer = lm.tokenizer
-
-    for domain in SPECIALIZED_TYPES:
-        feat_path = FEATURE_CACHE_DIR / f'{domain}_hidden_states.npz'
-        if feat_path.exists() and not args.force_regenerate:
-            logger.info(f"  [缓存] 加载 {domain} 特征")
-            data = np.load(feat_path)
-            all_features[domain] = data['features']
-            all_labels[domain] = data['labels']
-            continue
-
-        logger.info(f"  提取 {domain} 特征...")
-        test_data = test_datasets[domain]
-        if args.test_mode:
-            test_data = test_data[:10]
-
-        inputs = [d['input'] for d in test_data]
-        extractor = HiddenStateExtractor(base_model, tokenizer)
-        features = extractor.extract(
-            inputs,
+        from models.language_model import LanguageModel
+        lm = LanguageModel(use_4bit=False)
+        extractor = HiddenStateExtractor(lm.model, lm.tokenizer)
+        general_features = extractor.extract(
+            [d['input'] for d in val_general],
             batch_size=4 if not args.test_mode else 2,
         )
+        del lm
+        _cleanup_gpu()
 
-        # 逐样本重建Oracle标签（从exp9缓存的per-sample ROUGE-L中选最优专家）
-        labels = _rebuild_per_sample_labels(domain, test_data, args)
+        general_labels = np.array(
+            _rebuild_general_labels(val_general, args, dataset_version=dataset_version, model_version=model_version),
+            dtype=np.int64,
+        )
+        save_feature_cache(
+            val_feat_path,
+            general_features,
+            dataset_version=dataset_version,
+            split=router_split,
+            model_version=model_version,
+            row_ids=row_ids,
+            labels=general_labels,
+        )
+        logger.info(f"  general (val): {len(general_features)} 条特征与标签已保存 -> {val_feat_path}")
 
-        all_features[domain] = features
-        all_labels[domain] = np.array(labels, dtype=np.int64)
+    # ── 步骤3: 按来源组严格划分路由器训练集与早停验证集（禁止同源跨区及重复行）──
+    logger.info("\n--- 步骤3: 按来源组（group_id/source_id）划分路由器训练与早停验证 ---")
+    indexed_records = [
+        dict(rec, _feat_idx=i, _label=int(general_labels[i]))
+        for i, rec in enumerate(val_general)
+    ]
+    router_train_rows, router_val_rows = split_router_groups(indexed_records, val_ratio=0.2, seed=42)
+    train_idx = [r['_feat_idx'] for r in router_train_rows]
+    val_idx = [r['_feat_idx'] for r in router_val_rows]
 
-        np.savez(feat_path, features=features, labels=all_labels[domain])
-        logger.info(f"  {domain}: {len(features)} 条特征已保存")
+    train_X = general_features[train_idx]
+    train_y = np.array([r['_label'] for r in router_train_rows], dtype=np.int64)
+    val_X = general_features[val_idx]
+    val_y = np.array([r['_label'] for r in router_val_rows], dtype=np.int64)
 
-    # 同样提取General域特征（用作验证集）
-    general_feat_path = FEATURE_CACHE_DIR / 'general_hidden_states.npz'
-    if general_feat_path.exists() and not args.force_regenerate:
-        logger.info("  [缓存] 加载 general 特征")
-        data = np.load(general_feat_path)
-        general_features = data['features']
-        general_labels = data['labels']
-    else:
-        logger.info("  提取 general 特征...")
-        general_test = test_datasets['general']
-        if args.test_mode:
-            general_test = general_test[:20]
-        general_inputs = [d['input'] for d in general_test]
-        extractor = HiddenStateExtractor(base_model, tokenizer)
-        general_features = extractor.extract(general_inputs, batch_size=4)
-        # 修复：general域应该从exp9_oracle加载跨域缓存
-        general_labels = _rebuild_general_labels(general_test, args)
-        np.savez(general_feat_path, features=general_features, labels=np.array(general_labels))
+    logger.info(
+        f"  路由器训练集: {len(train_X)} 条 ({len({r['group_id'] for r in router_train_rows})} 组) | "
+        f"早停验证集: {len(val_X)} 条 ({len({r['group_id'] for r in router_val_rows})} 组) | "
+        f"测试集重叠: 0"
+    )
 
-    del lm, base_model, tokenizer
-    _cleanup_gpu()
-
-    # ── 步骤3: 组合训练数据（分层混合验证集）──
-    logger.info("\n--- 步骤3: 组合训练数据 ---")
-
-    # 关键修复：验证集必须包含所有域的样本，而非只有 general 域。
-    # 原实现的问题：训练集以专化域为主，验证集全是 general 域，
-    # early stop 信号反映的是 general 域路由质量，而非专化域的学习进度。
-    # 后果：模型在专化域还未充分收敛时就因 general 域 val_acc 停滞而提前停止。
-    #
-    # 方案：专化域各取后20%作验证，前80%作训练；
-    #       general域前40%训练、40%-80%验证、后20%最终测试集（不参与训练/验证）。
-    val_parts_X, val_parts_y = [], []
-    train_parts_X, train_parts_y = [], []
-
-    for domain in SPECIALIZED_TYPES:
-        feats = all_features[domain]
-        lbls = all_labels[domain]
-        n = len(feats)
-        n_val = max(1, int(n * 0.2))
-        train_parts_X.append(feats[:-n_val])
-        train_parts_y.append(lbls[:-n_val])
-        val_parts_X.append(feats[-n_val:])
-        val_parts_y.append(lbls[-n_val:])
-
-    # General域
-    n_total_general = len(general_features)
-    n_train_general = int(n_total_general * 0.4)
-    n_val_end = int(n_total_general * 0.8)
-
-    train_parts_X.append(general_features[:n_train_general])
-    train_parts_y.append(np.array(general_labels[:n_train_general]))
-    val_parts_X.append(general_features[n_train_general:n_val_end])
-    val_parts_y.append(np.array(general_labels[n_train_general:n_val_end]))
-
-    train_X = np.concatenate(train_parts_X, axis=0)
-    train_y = np.concatenate(train_parts_y, axis=0)
-    val_X = np.concatenate(val_parts_X, axis=0)
-    val_y = np.concatenate(val_parts_y, axis=0)
-    test_X = general_features[n_val_end:]
-    test_y = np.array(general_labels[n_val_end:])
-
-    logger.info(f"  训练集: {len(train_X)} 条 (specialized前80% + general前40%)")
-    logger.info(f"  验证集: {len(val_X)} 条 (specialized后20% + general 40%~80%，混合域)")
-    logger.info(f"  测试集: {len(test_X)} 条 (general后20%，最终评估)")
-
-    # 类别分布
     for i, name in IDX_TO_EXPERT.items():
         cnt = (train_y == i).sum()
         logger.info(f"  训练集-{name}: {cnt} 条 ({cnt/len(train_y)*100:.1f}%)")
@@ -430,58 +392,42 @@ def run_phase1(args, exp9_phase1):
 
     router = RouterMLP(input_dim=train_X.shape[1])
     history = _train_router(router, train_X, train_y, val_X, val_y, args)
-
-    # 保存模型
     router.save(ROUTER_CKPT_DIR / 'router_mlp.pt')
 
-    # ── 步骤5: 评估路由准确率 ──
-    logger.info("\n--- 步骤5: 评估路由准确率 ---")
-    accuracy_results = {}
-
-    # 各specialized域评估
-    for domain in SPECIALIZED_TYPES:
-        X = all_features[domain]
-        y_true = all_labels[domain]
-        y_pred = router.predict(X)
-        acc = (y_pred == y_true).mean()
-        accuracy_results[domain] = float(acc)
-        logger.info(f"  {domain}: 路由准确率={acc:.4f} ({acc*100:.1f}%)")
-
-    # General域评估
-    y_pred_general = router.predict(general_features)
-    y_true_general = np.array(general_labels)
-    acc_general = (y_pred_general == y_true_general).mean()
-    accuracy_results['general'] = float(acc_general)
-    logger.info(f"  general: 路由准确率={acc_general:.4f} ({acc_general*100:.1f}%)")
-
-    # 混淆矩阵：汇总所有域（specialized + general），才能展示完整的4分类分布
+    # ── 步骤5: 仅在保留的早停验证折上评估路由准确率（不触碰测试集）──
+    logger.info("\n--- 步骤5: 早停验证折路由准确率 ---")
     from sklearn.metrics import confusion_matrix, classification_report
-    all_y_true = np.concatenate(
-        [all_labels[d] for d in SPECIALIZED_TYPES] + [np.array(general_labels)]
-    )
-    all_y_pred = np.concatenate(
-        [router.predict(all_features[d]) for d in SPECIALIZED_TYPES] + [y_pred_general]
-    )
-    cm = confusion_matrix(all_y_true, all_y_pred, labels=[0, 1, 2, 3])
+    val_pred = router.predict(val_X)
+    accuracy_results = {'val_holdout_general': float((val_pred == val_y).mean())}
+    for dom in SPECIALIZED_TYPES:
+        dom_mask = np.array([r['domain'] == dom for r in router_val_rows])
+        if dom_mask.any():
+            accuracy_results[f'val_holdout_{dom}'] = float((val_pred[dom_mask] == val_y[dom_mask]).mean())
+            logger.info(f"  val_holdout_{dom}: {accuracy_results[f'val_holdout_{dom}']:.4f}")
+    logger.info(f"  val_holdout_general: {accuracy_results['val_holdout_general']:.4f}")
+
+    cm = confusion_matrix(val_y, val_pred, labels=[0, 1, 2, 3])
     report = classification_report(
-        all_y_true, all_y_pred,
+        val_y, val_pred,
         target_names=['text', 'image', 'flowchart', 'general'],
         output_dict=True, zero_division=0
-    )
-    logger.info(
-        f"  全域分类报告:\n"
-        f"{classification_report(all_y_true, all_y_pred, target_names=['text','image','flowchart','general'], zero_division=0)}"
     )
 
     results = {
         'phase': 'phase1',
+        'split': router_split,
+        'dataset_version': dataset_version,
+        'model_version': model_version,
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'training_history': history,
         'routing_accuracy': accuracy_results,
-        'overall_accuracy': float(np.mean(list(accuracy_results.values()))),
+        'overall_accuracy': float(accuracy_results['val_holdout_general']),
         'confusion_matrix': cm.tolist(),
         'classification_report': report,
-        'train_sizes': {d: int(len(all_features[d])) for d in SPECIALIZED_TYPES},
+        'router_train_size': int(len(train_X)),
+        'router_val_size': int(len(val_X)),
+        'router_train_groups': int(len({r['group_id'] for r in router_train_rows})),
+        'router_val_groups': int(len({r['group_id'] for r in router_val_rows})),
     }
 
     save_experiment_results(results, EXP_DIR, 'phase1_results.json')
@@ -489,126 +435,54 @@ def run_phase1(args, exp9_phase1):
     return results
 
 
-def _rebuild_per_sample_labels(domain, test_data, args):
+def _rebuild_general_labels(val_data, args, *, dataset_version=DEFAULT_DATASET_VERSION, model_version='qwen3-8b-lora-moe'):
     """
-    从exp9_oracle缓存中逐样本重建Oracle标签
+    从验证集（split='val'）四专家预测缓存按规范 row_id 重建路由器监督标签。
 
-    如果缓存不完整，回退到基于整体Oracle分布的近似标签
+    严禁读取测试集缓存（for_router_training=True, expected_split='val'）。
     """
     from rouge_score import rouge_scorer as rs_mod
-    scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+    scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
 
-    n = len(test_data)
-    labels = []
+    row_ids = [d['row_id'] for d in val_data]
+    val_cache_dir = CACHE_DIR / 'val_expert_predictions' / f"{dataset_version}_{model_version}".replace('/', '_')
 
-    # 收集各专家在该domain上的缓存
-    # 注意：exp3 的跨域矩阵只涵盖 SPECIALIZED_TYPES × SPECIALIZED_TYPES（3×3），
-    # general 专家从未在专化域（text/image/flowchart）上评估过，因此：
-    #   - domain in SPECIALIZED_TYPES 时跳过 general 专家（无对应缓存）
-    #   - 不能用 lora_moe/general_predictions.json 替代，那是 general 域的预测，
-    #     索引不对应当前 domain 的测试样本，会引入纯噪声标签
-    expert_caches = {}
+    expert_preds_by_id = {}
     for expert_type in ALL_TYPES:
-        if expert_type == domain:
-            # 对角线：匹配专家在本域
-            cache = load_predictions_cache(CACHE_DIR / 'lora_moe', f'{domain}_predictions.json')
-        elif expert_type == 'general' and domain in SPECIALIZED_TYPES:
-            # general 专家从未在专化域上推理（exp3 只做了 3×3 矩阵），无有效缓存，跳过
-            logger.debug(f"  [标签重建] 跳过 general expert on {domain}（exp3 未生成此缓存）")
-            continue
-        else:
-            # 跨域：使用 exp3_cross_domain 目录（仅含专化域组合）
-            cache = load_predictions_cache(
-                CACHE_DIR / 'exp3_cross_domain',
-                f'{expert_type}_expert_on_{domain}_predictions.json'
+        cache = load_predictions_cache(
+            val_cache_dir,
+            f'{expert_type}_val_predictions.json',
+            expected_dataset_version=dataset_version,
+            expected_split='val',
+            expected_model_version=f'{model_version}:{expert_type}',
+            expected_row_ids=row_ids,
+            for_router_training=True,
+            strict=True,
+        )
+        if cache is None:
+            raise FileNotFoundError(
+                f"Missing validation prediction cache for expert '{expert_type}' at "
+                f"{val_cache_dir / f'{expert_type}_val_predictions.json'}. "
+                "Generate validation-only expert predictions first or use "
+                "`scripts/evaluation/experiments/exp10_weighted_output.py fit` (which runs val inference & router fitting end-to-end without touching test)."
             )
-        if cache:
-            expert_caches[expert_type] = cache.get('samples', [])
-        else:
-            logger.warning(f"  [标签重建] 缓存未找到: {expert_type} on {domain}，该专家将被跳过")
+        expert_preds_by_id[expert_type] = {s['row_id']: s['prediction'] for s in cache['samples']}
 
-    for i in range(n):
-        best_expert = domain  # 默认匹配专家
+    labels = []
+    for rec in val_data:
+        rid = rec['row_id']
+        ref = rec.get('output', '')
+        best_expert = rec.get('domain', 'general')
         best_score = -1.0
-
-        for expert_type, samples in expert_caches.items():
-            if i >= len(samples):
-                continue
-            pred = samples[i].get('prediction', '')
-            ref = test_data[i].get('output', '')
+        for expert_type in ALL_TYPES:
+            pred = expert_preds_by_id[expert_type].get(rid, '')
             if not pred or not pred.strip():
                 continue
-            try:
-                score = scorer.score(ref, pred)['rougeL'].fmeasure
-            except Exception:
-                score = 0.0
+            score = scorer.score(ref, pred)['rougeL'].fmeasure
             if score > best_score:
                 best_score = score
                 best_expert = expert_type
-
-        labels.append(EXPERT_TO_IDX.get(best_expert, EXPERT_TO_IDX[domain]))
-
-    return labels
-
-
-def _rebuild_general_labels(test_data, args):
-    """
-    专门为general域重建Oracle标签
-
-    general域的跨域缓存在exp9_oracle目录中
-    """
-    from rouge_score import rouge_scorer as rs_mod
-    scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
-
-    n = len(test_data)
-    labels = []
-
-    # general域的跨域缓存在exp9_oracle
-    expert_caches = {}
-    for expert_type in ALL_TYPES:
-        if expert_type == 'general':
-            cache = load_predictions_cache(CACHE_DIR / 'lora_moe', 'general_predictions.json')
-        elif expert_type == 'text':
-            # text专家在general域：使用exp3的MoE-3退化路由缓存
-            cache = load_predictions_cache(
-                CACHE_DIR / 'exp3_moe3_general_via_text',
-                'general_via_text_predictions.json'
-            )
-        else:
-            cache = load_predictions_cache(
-                CACHE_DIR / 'exp9_oracle',
-                f'{expert_type}_expert_on_general_predictions.json'
-            )
-        if cache:
-            samples = cache.get('samples', [])
-            # 验证样本数量是否匹配
-            if len(samples) < len(test_data):
-                logger.warning(f"  [标签重建] {expert_type}缓存样本数({len(samples)}) < 测试集({len(test_data)})")
-            expert_caches[expert_type] = samples
-        else:
-            logger.warning(f"  [标签重建] general域缓存未找到: {expert_type}")
-
-    for i in range(n):
-        best_expert = 'general'
-        best_score = -1.0
-
-        for expert_type, samples in expert_caches.items():
-            if i >= len(samples):
-                continue
-            pred = samples[i].get('prediction', '')
-            ref = test_data[i].get('output', '')
-            if not pred or not pred.strip():
-                continue
-            try:
-                score = scorer.score(ref, pred)['rougeL'].fmeasure
-            except Exception:
-                score = 0.0
-            if score > best_score:
-                best_score = score
-                best_expert = expert_type
-
         labels.append(EXPERT_TO_IDX.get(best_expert, EXPERT_TO_IDX['general']))
-
     return labels
 
 def _train_router(router, train_X, train_y, val_X, val_y, args):
@@ -643,8 +517,12 @@ def _train_router(router, train_X, train_y, val_X, val_y, args):
     dataset = TensorDataset(X_t, y_t)
     loader = DataLoader(dataset, batch_size=32, shuffle=True)
 
+    from config.settings import get_router_config
+    router_cfg = get_router_config()
     optimizer = torch.optim.AdamW(
-        router.model.parameters(), lr=5e-4, weight_decay=1e-2
+        router.model.parameters(),
+        lr=router_cfg.learning_rate,
+        weight_decay=router_cfg.weight_decay,
     )
 
     # 类别权重：逆频率加权，归一化为均值=1
@@ -741,11 +619,12 @@ def run_phase2(args, phase1_results, exp9_phase1):
     logger.info("Phase 2: Output Ensemble + Learned Router评估")
     logger.info("=" * 80)
 
-    # 加载General测试集
-    general_data = GeneralDatasetLoader().load_all_data()
+    # 加载General测试集（与Phase 1使用的val分区严格隔离）
+    general_data = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
     _, _, general_test = split_dataset_for_expert(general_data, 'general')
     if args.test_mode:
         general_test = general_test[:10]
+    test_row_ids = [d['row_id'] for d in general_test]
     logger.info(f"General测试集: {len(general_test)} 条")
 
     # 加载Router
@@ -755,26 +634,42 @@ def run_phase2(args, phase1_results, exp9_phase1):
         raise FileNotFoundError(f"Router权重不存在: {router_ckpt}，请先运行Phase 1")
     router.load(router_ckpt)
 
-    # 加载General特征
-    general_feat_path = FEATURE_CACHE_DIR / 'general_hidden_states.npz'
-    if not general_feat_path.exists():
-        raise FileNotFoundError(f"General特征缓存不存在: {general_feat_path}，请先运行Phase 1")
-
-    feat_data = np.load(general_feat_path)
-    general_features = feat_data['features']
-    if args.test_mode:
-        general_features = general_features[:10]
-
-    # 确保特征数量与测试集对齐（test_mode下特征可能只有20条）
-    n_cached = len(general_features)
-    if len(general_test) != n_cached:
-        logger.warning(
-            f"General测试集({len(general_test)})与缓存特征({n_cached})数量不匹配，"
-            f"截断测试集到缓存长度"
+    # 加载或提取按 (dataset_version, split='test', model_version, row_ids) 隔离的测试特征
+    dataset_version = getattr(args, 'dataset_version', DEFAULT_DATASET_VERSION)
+    model_version = getattr(args, 'model_version', 'qwen3-8b-lora-moe')
+    general_feat_path = _feature_cache_path('test', 'general', dataset_version, model_version)
+    cached_test_feat = None
+    if general_feat_path.exists() and not args.force_regenerate:
+        cached_test_feat = load_feature_cache(
+            general_feat_path,
+            expected_dataset_version=dataset_version,
+            expected_split='test',
+            expected_model_version=model_version,
+            expected_row_ids=test_row_ids,
+            for_router_training=False,
         )
-        general_test = general_test[:n_cached]
+    if cached_test_feat is not None:
+        general_features = cached_test_feat['features']
+    else:
+        from models.language_model import LanguageModel
+        lm = LanguageModel(use_4bit=False)
+        extractor = HiddenStateExtractor(lm.model, lm.tokenizer)
+        general_features = extractor.extract(
+            [d['input'] for d in general_test],
+            batch_size=4 if not args.test_mode else 2,
+        )
+        del lm
+        _cleanup_gpu()
+        save_feature_cache(
+            general_feat_path,
+            general_features,
+            dataset_version=dataset_version,
+            split='test',
+            model_version=model_version,
+            row_ids=test_row_ids,
+        )
 
-    logger.info(f"General特征维度: {general_features.shape}")
+    logger.info(f"General测试特征维度: {general_features.shape}")
 
     # ── 方案B独立评估：Learned Router单路由 ──
     logger.info("\n--- 方案B: Learned Router 单路由推理 ---")
@@ -3088,10 +2983,10 @@ def main():
                              'token吻合率等），结果保存到debug_ensemble_diagnostics.json。'
                              '会略微降低推理速度（每步额外2次softmax+topk），'
                              '建议配合 --quick-ensemble 8 使用。')
-    parser.add_argument('--legacy-test-split', action='store_true',
-                        help='[Historical audit only] Reproduce legacy Exp10 Phase 1 behavior that '
-                             'rebuilt router labels on test splits. Disabled by default to enforce strict '
-                             'train/val/test isolation.')
+    parser.add_argument('--dataset-version', default=DEFAULT_DATASET_VERSION,
+                        help='Dataset/split version tag used for strict feature and prediction cache isolation.')
+    parser.add_argument('--model-version', default='qwen3-8b-lora-moe',
+                        help='Checkpoint/model version tag used for strict feature and prediction cache isolation.')
     args = parser.parse_args()
 
     logger.info("=" * 80)

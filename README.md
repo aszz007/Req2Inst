@@ -21,8 +21,8 @@ Every instruction follows the three-part schema:
 
 Core routing and fusion methods included in this repository:
 
-- **Multi-Expert LoRA (`Hard`, `Random`, `Oracle`, `Learned MLP`, `Top-1`, `Top-2 Equal`, `Top-2 Weighted`):** four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`) with sample-level routing and output-space weighted logit/probability fusion (`src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`, `scripts/evaluation/experiments/exp10_advanced_routing.py`). Legacy parameter-space adapter merging (`src/routing/soft_router.py`) is retained solely as a historical baseline.
-- **Extended Fusion Pipeline (`cross64`, `Beam-A1S`, `FB-Whole-MBR`):** set-ranking router over 64-token expert prefixes, section-aware token probability mixture (`A1-equal`, `A1S`), beam search (`Tier 2: Beam-A1S`), and family-balanced whole-instruction Minimum Bayes Risk consensus (`Tier 3: FB-Whole-MBR`, plus `RawPool-MBR`, `Pair-MBR`, `Solo-A-MBR`) under `src/experiments/` and `scripts/evaluation/run_comparison.py`.
+- **Official Paper Entrypoint — Multi-Expert LoRA with MLP Top-2 Output-Level Logit Fusion:** `Qwen/Qwen3-8B` paired with four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`), a sample-level `MLP Router` selecting the Top-2 experts, normalizing their two probabilities, and combining their output logits before decoding (`src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`). `Top-1`, `Top-2 Equal`, and `Top-2 Weighted` share the exact same expert pool and decoding settings and are cleanly separated from `Hard` routing, `Oracle` evaluation bounds, probability-space mixture (`--fusion-mode probability`), and legacy parameter-space adapter merging (`src/routing/soft_router.py`).
+- **Extended Fusion Pipeline (`cross64`, `Beam-A1S`, `FB-Whole-MBR`, NF4):** independent entrypoint (`scripts/evaluation/run_comparison.py`, `src/experiments/`) implementing 64-token prefix set-ranking (`cross64`), section-aware token probability mixtures (`A1-equal`, `A1S`), beam search (`Tier 2: Beam-A1S`), and family-balanced whole-instruction Minimum Bayes Risk consensus (`Tier 3: FB-Whole-MBR`, plus `RawPool-MBR`, `Pair-MBR`, `Solo-A-MBR`).
 
 ## 2. Installation
 
@@ -97,7 +97,7 @@ Exact source-isolated split assignments are fixed in [`datasets/splits.csv`](dat
 - FlowChart `topic × complexity` family keys and normalized PlantUML source hashes;
 - Normalized input strings, canonical JSON hashes, and rendered specific/general prompt hashes.
 
-Verified audit statistics: **4,972** samples, **3,431** origins, **1,754** connected groups, **30,808** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` uses `datasets/splits.csv` by default in official reproduction mode, and retrieval baselines (BM25, LSA) index exclusively the training partition.
+Verified audit statistics (from `datasets/split_audit.json`): **4,972** samples, **3,431** origins, **1,754** connected groups, **30,808** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` strictly reads `datasets/splits.csv` across all training, inference, retrieval, routing, and evaluation entrypoints (no random re-splitting or missing-ID fallback; explicit errors on missing/empty/unknown/duplicate IDs, conflicting splits, or cross-partition source/group overlap). Retrieval baselines (`BM25`, `LSA`) index exclusively the training partition, and router training/early-stopping is strictly isolated from the test partition.
 
 Verify all datasets and split invariants locally:
 
@@ -141,7 +141,12 @@ python scripts/download_artifacts.py --group adapters-legacy
 python scripts/download_artifacts.py --group adapters-bf16
 ```
 
-All published LoRA adapters (`text`, `image`, `flowchart`/`uml`, `general`, `single`, `tagged`, `matched`) target attention projections `['q_proj', 'k_proj', 'v_proj', 'o_proj']` with `lora_dropout=0.05` and `alpha=2*r` (`r=64` for standard experts and baselines; `r=256` for `LoRA Budget-Matched`). See [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the exact training configuration and checkpoint ledger of every release suite.
+### Official Framework Training Defaults vs. Archived Release Checkpoints
+
+To avoid ambiguity, the repository separates the **framework's official default training configuration** from the **actual training configuration of archived Release `v1.0.0` checkpoints**:
+
+- **Official framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64`, `alpha=128`, `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` preset uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
+- **Archived Release `v1.0.0` checkpoints (`adapters-v4`, `adapters-bf16`, `adapters-legacy`):** all published LoRA adapters in `v1.0.0` were actually trained with the **4 attention projections** `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (`lora_dropout=0.05`, `alpha=2*r`) and are never labeled as all-linear-layer trained. PEFT automatically reads `target_modules` from each checkpoint's `adapter_config.json` during loading. When running `scripts/evaluation/experiments/exp10_weighted_output.py`, pass `--precision fp16` for newly trained framework adapters, `--precision bf16` for `adapters-bf16`, or `--precision nf4` for `adapters-v4` / `adapters-legacy`. See [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the exact checkpoint ledger.
 
 ## 7. Inference
 
@@ -216,7 +221,14 @@ python scripts/preprocessing/build_general_dataset.py
 python scripts/download_artifacts.py --group adapters-v4
 python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
 
-# 3. Prepare source-isolated partitions inside the downloaded checkpoint directory and run inference/evaluation
+# 3. Official MLP Top-2 output-level logit fusion (Top-1 / Top-2 Equal / Top-2 Weighted / Hard / General-Only)
+#    Use --precision nf4 for adapters-v4/adapters-legacy, --precision bf16 for adapters-bf16, or --precision fp16 for newly trained Table 1 adapters
+python scripts/evaluation/experiments/exp10_weighted_output.py make-manifest --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval
+python scripts/evaluation/experiments/exp10_weighted_output.py fit     --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/DevReferences.json --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision nf4
+python scripts/evaluation/experiments/exp10_weighted_output.py predict --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision nf4 --fusion-mode logit
+python scripts/evaluation/experiments/exp10_weighted_output.py score   --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/TestReferences.json
+
+# 4. Extended fusion pipeline (NF4, cross64, Beam-A1S, FB-Whole-MBR, MoA, Direct VLM)
 python scripts/evaluation/run_comparison.py prepare  --work checkpoints/revision_v4_nf4
 python scripts/evaluation/run_comparison.py predict  --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
 python scripts/evaluation/run_comparison.py router   --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
@@ -249,8 +261,8 @@ Full machine-readable metadata is in [`config/experiments_catalog.json`](config/
 | RQ1: Baselines (BM25, LSA, Template, Zero-Shot, Multi-Expert) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` |
 | RQ2: Fine-Tuning & Ablation Baselines (Unified, Task-Specific, Budget-Matched `r=256`, Modality-ID, Prompt/P-Tuning, VLM Direct, VLM JSON) | `scripts/evaluation/run_comparison.py`, `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |
 | Multi-Expert-3 vs Multi-Expert-4 & Cross-Domain Matrix | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| LoRA Hyperparameter Sensitivity (Text & FlowChart) | `exp4_lora_hyperparameter_sensitivity.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| Data Efficiency & Few-Shot Learning | `exp5_data_efficiency.py`, `exp6_fewshot_learning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
+| LoRA Hyperparameter Sensitivity (Text & FlowChart) | `exp4_lora_hyperparameter_optimization.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
+| Data Efficiency & Few-Shot Learning | `exp5_data_efficiency_analysis.py`, `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | Inference Latency & VRAM | `exp8_inference_efficiency.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` |
 | Routing Strategies, MLP Logit Fusion, Adapted MoA, & Extended Consensus Fusion (`cross64`, `Beam-A1S`, `FB-Whole-MBR`) | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp10_advanced_routing.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-bf16`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-round1-bf16.zip` |
 | Paired Statistical Significance (Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py` | — (CPU from caches) | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |

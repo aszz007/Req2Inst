@@ -22,7 +22,10 @@ Small datasets, manifests, exact split tables, FlowChart diagrams/sources, promp
 
 Large model adapters, router checkpoints, and full per-sample prediction/evaluation caches are hosted via GitHub Releases (`https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0`) and installed automatically with SHA-256 verification via `scripts/download_artifacts.py`.
 
-### Experiment Suite Distinction (Do Not Mix Across Suites)
+### Experiment Suite Distinction & Config Compatibility (Do Not Mix Across Suites)
+
+- **Framework defaults (`config/settings.py`)** match the manuscript Table 1 training setup (`r=64`, `alpha=128`, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16+TF32` training, `FP16` inference, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3`/`4`; Router AdamW `5e-4`; `Budget-Matched` `r=256`, `Modality-ID` `r=64`).
+- **All archived Release `v1.0.0` adapters below** were actually trained with the 4 attention projections `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (never labeled as all-linear-layer trained). PEFT reads each checkpoint's `target_modules` automatically from its `adapter_config.json`; pass the matching `--precision` flag (`nf4` or `bf16`) during inference.
 
 Each release archive is tagged with its exact experiment version, quantization precision, split cohort, and checkpoint lineage:
 
@@ -31,13 +34,15 @@ Each release archive is tagged with its exact experiment version, quantization p
    - LoRA adapters: `r=64, alpha=128, dropout=0.05`, target modules `['q_proj', 'k_proj', 'v_proj', 'o_proj']`, effective batch size `128`, lr `2e-4`, Val early stopping (`text` 5 ep, `image` 8 ep, `flowchart`/`uml` 6 ep, template-matched `general` 4 ep).
    - Budget-Matched single LoRA (`matched` Val-best step 60 and `matched-last` step-324 endpoint): `r=256, alpha=512`, exact trainable parameter match (`245,366,784`) and optimization step match (`324` steps).
    - Adapted 3-expert `MoA` (`Best-300.pt`) and leak-free `cross64` Set-Ranker router (`Router.pt`, 4-fold source-grouped CV on Val, frozen before Test).
+   - Compatible inference precision: `--precision nf4` (or `scripts/evaluation/run_comparison.py`).
 2. **`Round1-BF16-Dev` (`adapters-bf16`, `caches-round1-bf16.zip`):**
-   - Unquantized BF16 `Qwen/Qwen3-8B`, effective batch size `16`, fixed 4 epochs, evaluated on source-isolated `RoutingDev` (`n=497`, 267 groups).
+   - Unquantized BF16 `Qwen/Qwen3-8B`, target modules `['q_proj', 'k_proj', 'v_proj', 'o_proj']`, effective batch size `16`, fixed 4 epochs, evaluated on source-isolated `RoutingDev` (`n=497`, 267 groups).
    - Includes leak-free 4-fold `MLP Router` (`Final.pt`, `Fold0..3.pt`) and per-sample predictions for `MLP Top-1`, `MLP Top-2 Equal Logit`, `MLP Top-2 Weighted Logit`, `cross64`, `Tier 2`, and `Tier 3`.
+   - Compatible inference precision: `--precision bf16`.
 3. **`Legacy-Exp1-Exp10` (`adapters-legacy`, `caches-legacy-exp1-to-exp10.zip`):**
    - Original manuscript caches retained for forensic audit (`Exp1` grouped Text `n=279`; `Exp2`/`Exp3` `n=248/100/150/498`, including `Exp3` cross-domain matrix and `Multi-Expert-3` General-via-Text `0.4672`; `Exp4`–`Exp7` ablations; `Exp10` Phase 1 MLP features and `router_mlp_best.pt`).
-   - Note: Historical `Exp10` Phase 1 reused test splits when constructing router labels (`--legacy-test-split`); for leak-free evaluation, use `RevisionV4-NF4` or `Round1-BF16-Dev`.
-   - Note: Per-sample predictions for commercial zero-shot API baselines (`Gemini-3.0`, `GPT-5.3`, `DeepSeek-V3`, `Claude-4.5-sonnet`), a legacy `Image 0.7479` run, and a legacy `General 0.6141` output-ensemble run are not present in local archives and are therefore not fabricated or substituted.
+   - Note: Historical `Exp10` Phase 1 reused test splits when constructing router labels. That legacy execution path has been removed from `scripts/evaluation/experiments/exp10_advanced_routing.py`, which now enforces strict validation-only group-isolated router training and versioned cache keys. Historical artifacts remain archived solely for traceability.
+   - Note: Per-sample predictions for commercial zero-shot API baselines (`Gemini-3.0`, `GPT-5.3`, `DeepSeek-V3`, `Claude-4.5-sonnet`), a legacy `Image 0.7479` run, and a legacy `General 0.6141` / `Top-1 0.5917` / `Top-2 Equal 0.6118` output-ensemble run are not present in local archives and are therefore not fabricated or substituted.
 
 ## 3. Local-Only Ignored Directories
 

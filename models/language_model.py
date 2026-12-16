@@ -165,12 +165,11 @@ class LanguageModel:
 
     def get_target_modules(self) -> list:
         """
-        返回Qwen3-8B的LoRA target_modules
-
-        Returns:
-            list: target_modules列表
+        返回 Qwen3-8B 的默认 LoRA target_modules（正文配置：全线性层；
+        加载已发布历史权重时 PEFT 会自动读取各权重目录的 adapter_config.json）。
         """
-        return ["q_proj", "k_proj", "v_proj", "o_proj"]
+        from config.settings import ALL_LINEAR_TARGET_MODULES
+        return list(ALL_LINEAR_TARGET_MODULES)
 
     def _clean_lora_config(self, lora_path: Path) -> Optional[Path]:
         """
