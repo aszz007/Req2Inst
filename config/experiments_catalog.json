@@ -1,0 +1,134 @@
+{
+  "project": "Req2Inst",
+  "repository": "https://github.com/aszz007/Req2Inst",
+  "base_models": {
+    "llm": {
+      "model_id": "Qwen/Qwen3-8B",
+      "url": "https://huggingface.co/Qwen/Qwen3-8B",
+      "quantization_nf4": "4-bit NF4 double quantization (compute dtype bfloat16 train / float16 inference)",
+      "precision_bf16_round1": "bfloat16 (unquantized)"
+    },
+    "vlm": {
+      "model_id": "Qwen/Qwen3-VL-8B-Instruct",
+      "url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct",
+      "role": "Structured visual-to-JSON extraction and Direct VLM / Zero-Shot JSON baselines"
+    },
+    "bertscore": {
+      "model_id": "FacebookAI/roberta-large",
+      "url": "https://huggingface.co/FacebookAI/roberta-large",
+      "num_layers": 17
+    }
+  },
+  "datasets": {
+    "text": {
+      "total": 2472,
+      "splits": {"train": 1978, "val": 247, "test": 247},
+      "sources": 931,
+      "files": ["datasets/text.zip", "datasets/splits.csv"]
+    },
+    "image": {
+      "total": 1000,
+      "splits": {"train": 800, "val": 100, "test": 100},
+      "source_dataset": "MS COCO 2017 (1,000 images with Qwen3-VL-8B-Instruct structured JSON and reference instructions)",
+      "files": ["datasets/image/image_dataset.zip", "datasets/image/manifest.csv", "scripts/preprocessing/download_coco_images.py"]
+    },
+    "flowchart": {
+      "total": 1500,
+      "splits": {"train": 1200, "val": 150, "test": 150},
+      "structure": "10 domains x (75 Simple, 60 Medium, 15 Complex)",
+      "files": [
+        "datasets/flowcharts/flowchart_dataset.zip",
+        "datasets/flowcharts/manifest.csv",
+        "datasets/activity-diagrams.zip",
+        "datasets/flowcharts/*.zip",
+        "scripts/preprocessing/convert_uml_json_to_flowchart.py",
+        "scripts/preprocessing/generate_plantuml_usecases.py"
+      ]
+    },
+    "general": {
+      "total": 4972,
+      "splits": {"train": 3978, "val": 497, "test": 497},
+      "construction": "Exact partition-wise union of Text, Image, and FlowChart splits via scripts/preprocessing/build_general_dataset.py"
+    }
+  },
+  "experiment_suites": {
+    "round2_nf4_revision_v4": {
+      "description": "Primary leak-free revision suite on single RTX 5090, 4-bit NF4, exact source-isolated Train/Val/Test (3,978/497/497), official metrics (ROUGE-L use_stemmer=False >= 0.50, BERTScore roberta-large >= 0.85, Format=3-part).",
+      "entrypoint": "scripts/evaluation/run_comparison.py",
+      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite revision_v4",
+      "stats_script": "scripts/evaluation/statistical_analysis.py --suite revision_v4",
+      "methods": [
+        "single (LoRA Unified r=64)",
+        "tagged (LoRA Modality-ID r=64)",
+        "matched (LoRA Budget-Matched r=256, Val-best step 60)",
+        "matched-last (LoRA Budget-Matched r=256, step-324 endpoint)",
+        "DirectVLM (Qwen3-VL-8B-Instruct raw image)",
+        "ZeroShotJSON (Qwen3-VL-8B-Instruct structured JSON)",
+        "HardDomain (Multi-Expert Hard Routing, 4 r=64 experts)",
+        "GeneralOnly (General LoRA expert r=64)",
+        "MoA (Adapted 3-expert Mixture-of-LoRAs)",
+        "MoA-DomainRoute",
+        "cross64Top1",
+        "A1-equal (Top-2 Equal probability fusion)",
+        "A1S (Top-2 Weighted probability fusion)",
+        "Beam-A1S (Tier 2)",
+        "Solo-A-MBR",
+        "Pair-MBR",
+        "FB-Whole-MBR (Equal-Weight)",
+        "FB-Whole-MBR (Tier 3 Weighted Consensus)",
+        "RawPool-MBR",
+        "FixedPairOracle",
+        "FourExpertOracle"
+      ]
+    },
+    "round1_bf16_dev": {
+      "description": "Secondary BF16 unquantized suite on source-isolated RoutingDev (n=497, 267 source groups), including leak-free MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit) and cross64/Tier 2/Tier 3 fusion.",
+      "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py",
+      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite round1_bf16",
+      "methods": [
+        "HardDomain",
+        "MLP Top-1",
+        "MLP Top-2 Equal Logit",
+        "MLP Top-2 Weighted Logit",
+        "cross64 Top-1",
+        "A0 Weighted Logit",
+        "A1-equal",
+        "A1",
+        "A1GS",
+        "Beam-A1S (Tier 2)",
+        "FB-Whole-MBR (Tier 3)",
+        "single",
+        "modality",
+        "matched (r=256, 8ep)",
+        "DirectVLM",
+        "ZeroShotJSON",
+        "MoA"
+      ]
+    },
+    "legacy_exp1_to_exp10": {
+      "description": "Original manuscript experiment suite caches retained for forensic traceability (Exp1 grouped Text n=279; Exp2/Exp3 n=248/100/150/498; Exp4 LoRA HP; Exp5 Data Efficiency; Exp6 Few-Shot; Exp7 FlowChart HP; Exp10 MLP Phase 1).",
+      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite legacy_exp",
+      "scripts": {
+        "RQ1_Table2": "scripts/evaluation/experiments/exp1_baseline_comparison.py",
+        "RQ2_Table3": "scripts/evaluation/experiments/exp2_compare_finetuning_methods.py",
+        "RQ3_MultiExpert3_vs_4_CrossDomain": "scripts/evaluation/experiments/exp3_moe_architecture_validation.py",
+        "RQ4_LoRA_Hyperparameters": "scripts/evaluation/experiments/exp4_lora_hyperparameter_sensitivity.py",
+        "RQ5_Data_Efficiency": "scripts/evaluation/experiments/exp5_data_efficiency.py",
+        "FewShot": "scripts/evaluation/experiments/exp6_fewshot_learning.py",
+        "FlowChart_Hyperparameters": "scripts/evaluation/experiments/exp7_flowchart_hyperparameter_optimization.py",
+        "Inference_Efficiency": "scripts/evaluation/experiments/exp8_inference_efficiency.py",
+        "Routing_Strategies": "scripts/evaluation/experiments/exp9_routing_strategy.py",
+        "Advanced_Routing_MLP": "scripts/evaluation/experiments/exp10_advanced_routing.py",
+        "Ensemble_Ablation": "scripts/evaluation/experiments/exp11_ablation_optimization.py"
+      }
+    },
+    "human_evaluation": {
+      "zenodo_url": "https://zenodo.org/records/24889963",
+      "doi": "10.5281/zenodo.24889963",
+      "raters": 11,
+      "instances": 100,
+      "dimensions": ["Clarity", "Completeness", "Usability"],
+      "stats_script": "scripts/evaluation/human_eval_stats.py"
+    }
+  }
+}

@@ -17,10 +17,12 @@
 
 import os
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
+import csv
 import json
 import pandas as pd
 import random
 import warnings
+import zipfile
 from pathlib import Path
 from typing import List, Dict, Tuple, Optional
 from torch.utils.data import Dataset, DataLoader
@@ -459,6 +461,9 @@ class TextDatasetLoader:
             # 智能查找必要列（支持多种变体）
             low_req_col = find_column(df, ['low_requirements', 'lowrequirements', 'low requirements'])
             instruction_col = find_column(df, ['instruction', 'instructions'])
+            id_col = find_column(df, ['id', 'row_id'])
+            source_id_col = find_column(df, ['source_id', 'sourceid'])
+            corpus_name = csv_file.stem[:-len('_dataset')] if csv_file.stem.endswith('_dataset') else csv_file.stem
 
             if not low_req_col or not instruction_col:
                 logger.warning(f"跳过文件(缺少必要列): {csv_file.name}")
@@ -466,7 +471,7 @@ class TextDatasetLoader:
                 continue
 
             # 提取数据
-            for _, row in df.iterrows():
+            for idx_row, row in df.iterrows():
                 try:
                     low_req = str(row[low_req_col]).strip()
                     instruction = str(row[instruction_col]).strip()
@@ -475,12 +480,17 @@ class TextDatasetLoader:
                     if low_req and low_req != 'nan' and instruction and instruction != 'nan':
                         # 构建带prompt的输入
                         prompt = TextInstructionTemplate.build_prompt(low_req)
+                        item_id = str(row[id_col]).strip() if id_col and pd.notna(row[id_col]) else f"{corpus_name}-{idx_row + 1:04d}"
+                        orig_source = str(row[source_id_col]).strip() if source_id_col and pd.notna(row[source_id_col]) else item_id
 
                         all_data.append({
+                            'row_id': f"text:{corpus_name}:{item_id}",
+                            'domain': 'text',
+                            'source_id': f"text:{corpus_name}:{orig_source}",
                             'input': low_req,
                             'input_with_prompt': prompt,
                             'output': instruction,
-                            'source': csv_file.stem
+                            'source': corpus_name
                         })
                 except:
                     # 静默跳过问题行
@@ -530,6 +540,7 @@ class ImageDatasetLoader:
             return all_data
 
         # 智能查找必要列
+        header_col = find_column(df, ['header', 'id', 'image_id', 'row_id'])
         desc_col = find_column(df, ['description', 'desc', 'descriptions'])
         instruction_col = find_column(df, ['instruction', 'instructions'])
 
@@ -571,8 +582,14 @@ class ImageDatasetLoader:
                 if description and description != 'nan' and instruction and instruction != 'nan':
                     # 构建带prompt的输入
                     prompt = ImageInstructionTemplate.build_prompt(description)
+                    header_val = str(row[header_col]).strip() if header_col and pd.notna(row[header_col]) else str(idx)
+                    if header_val.endswith('.0') and header_val[:-2].isdigit():
+                        header_val = header_val[:-2]
 
                     all_data.append({
+                        'row_id': f"image:{header_val}",
+                        'domain': 'image',
+                        'source_id': f"coco:{header_val}",
                         'input': description,
                         'input_with_prompt': prompt,
                         'output': instruction,
@@ -638,6 +655,7 @@ class FlowChartDatasetLoader:
             }
 
             # 查找实际的列名
+            header_col = find_column(df, ['header', 'id', 'row_id', 'diagram_id'])
             desc_col = None
             inst_col = None
 
@@ -694,8 +712,12 @@ class FlowChartDatasetLoader:
 
                     # 构建带prompt的输入
                     prompt = FlowChartInstructionTemplate.build_prompt(str(description))
+                    header_val = str(row[header_col]).strip() if header_col and pd.notna(row[header_col]) else str(idx)
 
                     data_list.append({
+                        'row_id': f"flowchart:{header_val}",
+                        'domain': 'flowchart',
+                        'source_id': f"plantuml:{header_val}",
                         'input': str(description),
                         'input_with_prompt': prompt,
                         'output': str(instruction),
@@ -758,6 +780,9 @@ class GeneralDatasetLoader:
                     force_type='text'
                 )
             all_data.append({
+                'row_id': item.get('row_id'),
+                'domain': 'text',
+                'source_id': item.get('source_id'),
                 'input': item['input'],
                 'input_with_prompt': prompt,
                 'output': item['output'],
@@ -782,6 +807,9 @@ class GeneralDatasetLoader:
                     force_type='image'
                 )
             all_data.append({
+                'row_id': item.get('row_id'),
+                'domain': 'image',
+                'source_id': item.get('source_id'),
                 'input': item['input'],
                 'input_with_prompt': prompt,
                 'output': item['output'],
@@ -808,6 +836,9 @@ class GeneralDatasetLoader:
                     flowchart_json = {"description": item['input'], "details": {"diagram_type": "FlowChart"}}
                 prompt = GeneralInstructionTemplate.build_prompt(flowchart_json, force_type='flowchart')
             all_data.append({
+                'row_id': item.get('row_id'),
+                'domain': 'flowchart',
+                'source_id': item.get('source_id'),
                 'input': item['input'],
                 'input_with_prompt': prompt,
                 'output': item['output'],
@@ -826,6 +857,61 @@ class GeneralDatasetLoader:
         return all_data
 
 
+DEFAULT_SPLITS_CSV = Path(__file__).resolve().parents[2] / "datasets" / "splits.csv"
+
+
+def load_official_splits(splits_csv: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
+    """Load the official source-isolated partition table from `datasets/splits.csv`."""
+    path = Path(splits_csv) if splits_csv is not None else DEFAULT_SPLITS_CSV
+    if not path.is_file():
+        raise FileNotFoundError(f"Official split file not found: {path}")
+    mapping: Dict[str, Dict[str, str]] = {}
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            mapping[row["row_id"]] = row
+    return mapping
+
+
+def split_dataset_by_table(
+    data: List[Dict],
+    splits_csv: Optional[Path] = None,
+) -> Tuple[List[Dict], List[Dict], List[Dict]]:
+    """Partition records strictly according to `datasets/splits.csv` (zero cross-split leakage)."""
+    mapping = load_official_splits(splits_csv)
+    buckets: Dict[str, List[Dict]] = {"train": [], "val": [], "test": []}
+    missing: List[str] = []
+    for item in data:
+        row_id = item.get("row_id")
+        if not row_id or row_id not in mapping:
+            missing.append(str(row_id))
+            continue
+        meta = mapping[row_id]
+        enriched = dict(item)
+        enriched["source_id"] = meta["source_id"]
+        enriched["group_id"] = meta["group_id"]
+        enriched["split"] = meta["split"]
+        enriched["domain"] = meta["domain"]
+        buckets[meta["split"]].append(enriched)
+    if missing:
+        raise KeyError(
+            f"{len(missing)}/{len(data)} records could not be matched to {splits_csv or DEFAULT_SPLITS_CSV} "
+            f"(examples: {missing[:5]}). Run `scripts/preprocessing/build_general_dataset.py` to extract the official CSVs."
+        )
+    for part in buckets:
+        buckets[part].sort(key=lambda r: r["row_id"])
+    # Verify zero group_id or source_id leakage across partitions
+    for key in ("source_id", "group_id"):
+        tr = {r[key] for r in buckets["train"]}
+        va = {r[key] for r in buckets["val"]}
+        te = {r[key] for r in buckets["test"]}
+        if (tr & va) or (tr & te) or (va & te):
+            raise AssertionError(f"Cross-split leakage detected on {key}")
+    logger.info(
+        f"官方划分加载完成 - 训练: {len(buckets['train'])}, 验证: {len(buckets['val'])}, 测试: {len(buckets['test'])}"
+    )
+    return buckets["train"], buckets["val"], buckets["test"]
+
+
 def split_dataset(
     data: List[Dict],
     train_ratio: float = 0.8,
@@ -834,17 +920,9 @@ def split_dataset(
     seed: int = 42
 ) -> Tuple[List[Dict], List[Dict], List[Dict]]:
     """
-    划分训练集、验证集、测试集
-
-    Args:
-        data: 原始数据
-        train_ratio: 训练集比例
-        val_ratio: 验证集比例
-        test_ratio: 测试集比例
-        seed: 随机种子
-
-    Returns:
-        (train_data, val_data, test_data)
+    Legacy random row-level split (NOT used for official paper reproduction).
+    Retained solely for historical comparison or synthetic unit tests when
+    `use_official_splits=False` is explicitly requested.
     """
     random.seed(seed)
 
@@ -852,7 +930,6 @@ def split_dataset(
     train_size = int(total * train_ratio)
     val_size = int(total * val_ratio)
 
-    # 打乱数据
     shuffled_data = data.copy()
     random.shuffle(shuffled_data)
 
@@ -860,7 +937,7 @@ def split_dataset(
     val_data = shuffled_data[train_size:train_size + val_size]
     test_data = shuffled_data[train_size + val_size:]
 
-    logger.info(f"数据集划分 - 训练: {len(train_data)}, 验证: {len(val_data)}, 测试: {len(test_data)}")
+    logger.info(f"Legacy随机划分 - 训练: {len(train_data)}, 验证: {len(val_data)}, 测试: {len(test_data)}")
 
     return train_data, val_data, test_data
 
@@ -868,31 +945,37 @@ def split_dataset(
 def split_dataset_for_expert(
     data: List[Dict],
     expert_type: str,
-    seed: int = 42
+    seed: int = 42,
+    splits_csv: Optional[Path] = None,
+    use_official_splits: bool = True,
 ) -> Tuple[List[Dict], List[Dict], List[Dict]]:
     """
-    根据专家类型智能划分数据集
+    Partition dataset for a given expert (`text`, `image`, `flowchart`, `general`).
 
-    Args:
-        data: 原始数据
-        expert_type: 'text', 'image', 'flowchart', 'general'
-        seed: 随机种子
-
-    Returns:
-        (train_data, val_data, test_data)
+    In official paper-reproduction mode (`use_official_splits=True`, default),
+    all records are partitioned deterministically using `datasets/splits.csv`
+    (Text 1978/247/247, Image 800/100/100, FlowChart 1200/150/150,
+    General 3978/497/497) with zero source/group leakage.
     """
+    if use_official_splits and data and all(item.get("row_id") for item in data):
+        split_file = Path(splits_csv) if splits_csv is not None else DEFAULT_SPLITS_CSV
+        if split_file.is_file():
+            return split_dataset_by_table(data, split_file)
+        raise FileNotFoundError(
+            f"Official splits file missing: {split_file}. Pass use_official_splits=False only for synthetic tests."
+        )
+
+    if use_official_splits:
+        logger.warning(
+            "Records lack canonical `row_id` keys; falling back to legacy random split. "
+            "For official paper reproduction, prepare datasets via scripts/preprocessing/build_general_dataset.py."
+        )
+
     data_size = len(data)
-
-    # 根据数据量选择划分策略
     if data_size < 500:
-        # 小数据量，使用80:15:5划分
         train_ratio, val_ratio, test_ratio = 0.80, 0.15, 0.05
-        logger.info(f"小数据集({data_size}条)，使用80:15:5划分策略")
     else:
-        # 大数据量（包括1500条FlowChart数据），使用标准80:10:10划分
         train_ratio, val_ratio, test_ratio = 0.80, 0.10, 0.10
-        logger.info(f"大数据集({data_size}条)，使用80:10:10划分策略")
-
     return split_dataset(data, train_ratio, val_ratio, test_ratio, seed)
 
 

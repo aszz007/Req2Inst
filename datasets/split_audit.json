@@ -1,0 +1,94 @@
+{
+  "seed": 42,
+  "total_rows": 4972,
+  "origins": 3431,
+  "components": 1754,
+  "mixed_components": 0,
+  "isolation_keys": 30808,
+  "leaked_isolation_keys": 0,
+  "visual_test_rows": 250,
+  "partitions": {
+    "text": {
+      "train": {
+        "rows": 1978,
+        "components": 572,
+        "sources": 731,
+        "largest_component": 40
+      },
+      "val": {
+        "rows": 247,
+        "components": 73,
+        "sources": 93,
+        "largest_component": 31
+      },
+      "test": {
+        "rows": 247,
+        "components": 79,
+        "sources": 107,
+        "largest_component": 19
+      }
+    },
+    "image": {
+      "train": {
+        "rows": 800,
+        "components": 800,
+        "sources": 800,
+        "largest_component": 1
+      },
+      "val": {
+        "rows": 100,
+        "components": 100,
+        "sources": 100,
+        "largest_component": 1
+      },
+      "test": {
+        "rows": 100,
+        "components": 100,
+        "sources": 100,
+        "largest_component": 1
+      }
+    },
+    "flowchart": {
+      "train": {
+        "rows": 1200,
+        "components": 23,
+        "sources": 1200,
+        "largest_component": 75
+      },
+      "val": {
+        "rows": 150,
+        "components": 4,
+        "sources": 150,
+        "largest_component": 60
+      },
+      "test": {
+        "rows": 150,
+        "components": 3,
+        "sources": 150,
+        "largest_component": 75
+      }
+    },
+    "general": {
+      "train": {
+        "rows": 3978,
+        "components": 1395,
+        "sources": 2731,
+        "largest_component": 75
+      },
+      "val": {
+        "rows": 497,
+        "components": 177,
+        "sources": 343,
+        "largest_component": 60
+      },
+      "test": {
+        "rows": 497,
+        "components": 182,
+        "sources": 357,
+        "largest_component": 75
+      }
+    }
+  },
+  "lineage_sha256": "c6fc5112de188e054ffa38f0ca8baaeccdc0e12ef31eb2053a9dd0fe087d1930",
+  "notes": "Verified Union-Find source-isolated partition over 4,972 rows (3,431 origins, 1,754 connected components, 30,808 isolation keys, 0 cross-split leaks). General pools the three modality partitions directly."
+}

@@ -160,6 +160,8 @@ def main():
                         help='使用4bit量化训练（默认：True）')
     parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
                         help='不使用4bit量化')
+    parser.add_argument('--unified-template', action='store_true', default=False,
+                        help='使用统一通用模板而非分域专用模板（默认关闭，以与 GeneralExpert 推理模板一致）')
     args = parser.parse_args()
 
     # 打印标题
@@ -183,7 +185,8 @@ def main():
         trainer = LoRATrainer(
             expert_type='general',
             use_4bit=args.use_4bit,
-            use_rtx4090_optimization=use_rtx4090_opt
+            use_rtx4090_optimization=use_rtx4090_opt,
+            use_domain_templates=not args.unified_template,
         )
     except Exception as e:
         logger.error(f"创建训练器失败: {e}")

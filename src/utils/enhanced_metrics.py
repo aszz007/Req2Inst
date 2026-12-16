@@ -30,13 +30,10 @@ logger = get_logger('metrics.enhanced')
 class EvaluationThresholds:
     """评估阈值配置类"""
 
-    # 语义相似度阈值
-    # ROUGE_L取0.4以契合各方法实际分布区间（均值约0.34-0.57）；
-    # 取0.5会对中间段方法过度裁切，导致F1值两极分化。
-    # BERTSCORE_F1取0.82低于典型分布中心（0.83-0.88），
-    # 既能让强方法通过，又能过滤弱方法，避免阈值遮蔽效应。
-    ROUGE_L_THRESHOLD = 0.4   # ROUGE-L阈值（从0.5下调）
-    BERTSCORE_F1_THRESHOLD = 0.82  # BERTScore F1阈值（从0.85下调）
+    # 语义相似度阈值（论文正式复现默认：ROUGE-L >= 0.50, BERTScore F1 >= 0.85）
+    # 历史诊断配置（0.40 / 0.82）可通过 EvaluationThresholds.update_config() 或 CLI 参数显式切换。
+    ROUGE_L_THRESHOLD = 0.50
+    BERTSCORE_F1_THRESHOLD = 0.85
 
     # 组合逻辑
     USE_AND_LOGIC = True  # True=AND逻辑(两个都需满足), False=OR逻辑(满足一个即可)
@@ -75,14 +72,17 @@ class EnhancedMetrics:
     包含生成质量、格式检查、统计分析三大类指标
     """
 
-    def __init__(self, use_bertscore: bool = True):
+    def __init__(self, use_bertscore: bool = True, strict_bertscore: bool = True):
         """
         初始化评估指标
 
         Args:
             use_bertscore: 是否使用BERTScore(默认开启，评估语义相似度)
+            strict_bertscore: 当use_bertscore=True时，若BERTScore加载或计算失败是否抛出异常，
+                防止在正式复现模式下静默降级为仅ROUGE判定（默认True）
         """
         self.use_bertscore = use_bertscore
+        self.strict_bertscore = strict_bertscore
 
         # 延迟导入evaluate库,避免环境兼容问题
         self.bleu_metric = None
@@ -143,8 +143,13 @@ class EnhancedMetrics:
                         self.bertscore_metric = load('bertscore')
                         logger.info("BERTScore加载成功")
                     except Exception as e:
+                        if self.strict_bertscore:
+                            raise RuntimeError(
+                                f"BERTScore is required in strict paper-reproduction mode but failed to load: {e}. "
+                                "Pass strict_bertscore=False or use_bertscore=False only for offline diagnostics."
+                            ) from e
                         logger.warning(f"BERTScore加载失败: {e}")
-                        logger.warning("将跳过BERTScore计算")
+                        logger.warning("将跳过BERTScore计算（非严格诊断模式）")
                         self.use_bertscore = False
 
                 logger.info("评估指标加载完成")
@@ -234,16 +239,18 @@ class EnhancedMetrics:
             logger.error(f"BLEU计算失败: {e}")
             results['bleu'] = 0.0
 
-        # ROUGE
+        # ROUGE (paper protocol: non-stemmed ROUGE-L)
         try:
             logger.info("开始计算ROUGE指标...")
             rouge_result = self.rouge_metric.compute(
                 predictions=predictions,
-                references=references
+                references=references,
+                use_stemmer=False,
             )
             results['rouge1'] = rouge_result['rouge1']
             results['rouge2'] = rouge_result['rouge2']
             results['rougeL'] = rouge_result['rougeL']
+            results['rouge_use_stemmer'] = False
             logger.info(f"ROUGE计算完成 - ROUGE-L: {results['rougeL']:.4f}")
         except Exception as e:
             logger.error(f"ROUGE计算失败: {e}")
@@ -276,16 +283,20 @@ class EnhancedMetrics:
                 bertscore_result = self.bertscore_metric.compute(
                     predictions=predictions,
                     references=references,
-                    lang='en'
+                    lang='en',
+                    model_type='roberta-large',
                 )
                 # 取平均值
                 results['bertscore_precision'] = sum(bertscore_result['precision']) / len(predictions)
                 results['bertscore_recall'] = sum(bertscore_result['recall']) / len(predictions)
                 results['bertscore_f1'] = sum(bertscore_result['f1']) / len(predictions)
+                results['bertscore_model'] = 'roberta-large'
                 # 保留 per-sample 列表，供 calculate_binary_classification_metrics 复用，避免重复计算
                 results['bertscore_f1_scores'] = list(bertscore_result['f1'])
                 logger.info(f"BERTScore计算完成 - F1: {results['bertscore_f1']:.4f}")
             except Exception as e:
+                if self.strict_bertscore:
+                    raise RuntimeError(f"BERTScore computation failed in strict mode: {e}") from e
                 logger.error(f"BERTScore计算失败: {e}")
                 results['bertscore_precision'] = 0.0
                 results['bertscore_recall'] = 0.0
@@ -587,20 +598,21 @@ class EnhancedMetrics:
         # 计算格式指标
         format_results = self.calculate_format_metrics(predictions)
 
-        # 计算ROUGE-L分数（用于语义相似度）
+        # 计算ROUGE-L分数（用于语义相似度，paper protocol: use_stemmer=False）
         self._lazy_load_metrics()
         try:
             per_sample_rouge = self.rouge_metric.compute(
                 predictions=predictions,
                 references=references,
-                use_aggregator=False
+                use_aggregator=False,
+                use_stemmer=False,
             )
             rouge_l_scores = per_sample_rouge['rougeL']
         except Exception as e:
             logger.error(f"ROUGE-L计算失败: {e}")
             rouge_l_scores = [0.0] * len(predictions)
 
-        # 可选：使用BERTScore作为额外的语义相似度指标
+        # 使用BERTScore作为语义相似度指标
         bertscore_f1_scores = []
         if precomputed_bertscore_f1 is not None and len(precomputed_bertscore_f1) == len(predictions):
             # 直接复用外部传入的per-sample BERTScore，避免重复推理
@@ -612,19 +624,29 @@ class EnhancedMetrics:
                 bertscore_result = self.bertscore_metric.compute(
                     predictions=predictions,
                     references=references,
-                    lang='en'
+                    lang='en',
+                    model_type='roberta-large',
                 )
                 bertscore_f1_scores = bertscore_result['f1']
                 logger.info(f"BERTScore F1平均值: {sum(bertscore_f1_scores)/len(bertscore_f1_scores):.4f}")
             except Exception as e:
+                if self.strict_bertscore:
+                    raise RuntimeError(f"BERTScore computation failed in strict mode: {e}") from e
                 logger.error(f"BERTScore计算失败: {e}")
-                bertscore_f1_scores = [0.0] * len(predictions)
+                bertscore_f1_scores = []
+        elif self.use_bertscore and self.strict_bertscore:
+            raise RuntimeError(
+                "BERTScore scores are required when use_bertscore=True and strict_bertscore=True. "
+                "Provide precomputed_bertscore_f1 or install bert_score / roberta-large."
+            )
 
-        # 计算每个样本的分类
-        tp = 0  # True Positive
-        fp = 0  # False Positive
-        fn = 0  # False Negative
-        tn = 0  # True Negative (在当前场景中为0)
+        # 计算每个样本的分类（互斥定义：TP + FP + FN = N）
+        tp = 0  # True Positive: 格式正确且语义达标
+        fp = 0  # False Positive: 格式正确但语义未达标
+        fn = 0  # False Negative: 格式错误（无论语义是否达标）
+        tn = 0  # True Negative (不适用)
+        semantic_pass_count = 0
+        format_pass_count = 0
 
         valid_samples = []  # 记录TP样本索引
         invalid_samples = []  # 记录FP/FN样本索引
@@ -638,6 +660,8 @@ class EnhancedMetrics:
                 format_check['has_avoid'] and
                 format_check['format_score'] >= format_threshold
             )
+            if is_format_valid:
+                format_pass_count += 1
 
             # 检查语义相似度
             rouge_l_score = rouge_l_scores[i]
@@ -654,10 +678,13 @@ class EnhancedMetrics:
                 else:
                     is_semantic_valid = rouge_valid or bertscore_valid
             else:
-                # 如果没有BERTScore，只使用ROUGE
+                # 仅在显式关闭BERTScore的诊断模式下使用ROUGE单独判定
                 is_semantic_valid = rouge_valid
 
-            # 分类逻辑
+            if is_semantic_valid:
+                semantic_pass_count += 1
+
+            # 互斥分类逻辑: TP + FP + FN == total
             if is_format_valid and is_semantic_valid:
                 tp += 1
                 valid_samples.append(i)
@@ -670,10 +697,13 @@ class EnhancedMetrics:
 
         # 计算派生指标
         total = len(predictions)
+        assert tp + fp + fn == total, f"Mutually exclusive invariant violated: {tp}+{fp}+{fn} != {total}"
         precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
         recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
         f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0.0
         accuracy = (tp + tn) / total if total > 0 else 0.0
+        format_pass_rate = format_pass_count / total if total > 0 else 0.0
+        semantic_pass_rate = semantic_pass_count / total if total > 0 else 0.0
 
         results = {
             # 基础分类指标
@@ -687,6 +717,8 @@ class EnhancedMetrics:
             'recall': recall,
             'f1_score': f1_score,
             'accuracy': accuracy,
+            'format_pass_rate': format_pass_rate,
+            'semantic_pass_rate': semantic_pass_rate,
 
             # 元数据
             'total_samples': total,
@@ -698,7 +730,9 @@ class EnhancedMetrics:
             'rouge_threshold': rouge_threshold,
             'bertscore_threshold': bertscore_threshold,
             'use_and_logic': use_and_logic,
-            'use_bertscore': self.use_bertscore and len(bertscore_f1_scores) > 0
+            'use_bertscore': len(bertscore_f1_scores) > 0,
+            'rouge_use_stemmer': False,
+            'bertscore_model': 'roberta-large' if bertscore_f1_scores else None,
         }
 
         logger.info(f"二分类指标计算完成:")

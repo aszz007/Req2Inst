@@ -1,64 +1,122 @@
-# Reproducibility guidance
+# Reproducibility Guide
 
-## Scope
+Req2Inst provides three reproducibility tiers depending on available compute resources. All released datasets, splits, adapters, router checkpoints, and per-sample prediction caches are verified with SHA-256 digests.
 
-The repository provides source code and a dependency specification. It does not provide an exact environment lock, datasets, model weights, trained checkpoints, generated predictions, or experiment caches. A source checkout alone is therefore not a complete reproduction package.
-
-## Environment
-
-Create an isolated Python environment from the repository root:
+## 1. Environment Setup
 
 ```bash
 python -m venv .venv
-```
-
-Activate it with the command for your platform.
-
-Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-Linux or macOS:
-
-```bash
-source .venv/bin/activate
-```
-
-Then install the dependencies:
-
-```bash
+# Activate (.venv\Scripts\Activate.ps1 on Windows, source .venv/bin/activate on Linux/macOS)
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-If an accelerator-specific PyTorch build is required, install the build appropriate for that platform.
+- **CPU-only verification** (split checks, offline metric recomputation, statistical tests, FlowChart `.puml` regeneration, unit tests) requires no GPU and no base model downloads.
+- **GPU inference / training** requires a CUDA-capable GPU (RTX 4090 / 5090 recommended for 4-bit NF4 or BF16 `Qwen/Qwen3-8B` and `Qwen/Qwen3-VL-8B-Instruct`).
 
-The command-line entrypoints import the model runtime during startup. Their `--help` commands therefore require the runtime dependencies to be installed.
+## 2. Tier A — Offline Verification from Released Caches (CPU, < 2 minutes)
 
-## Runtime resources
+Recomputes paper metrics and paired significance tests directly from released per-sample predictions and BERTScore caches without retraining:
 
-Before running inference or experiments, prepare the required resources locally:
+```bash
+# Verify dataset sizes (2,472 Text / 1,000 Image / 1,500 FlowChart / 4,972 General) and zero leakage
+python scripts/evaluation/verify_splits.py
 
-- compatible base models;
-- trained adapter weights or checkpoints;
-- datasets and evaluation inputs;
-- any credentials or network access required by the selected upstream resources.
+# Download and SHA-256 verify all three cache bundles (~37 MB total)
+python scripts/download_artifacts.py --group caches
 
-Do not assume that a model, dataset, or checkpoint is redistributable merely because it is publicly downloadable. Record its identifier, revision, source, license, and checksum when available.
+# Recompute Round 2 NF4 RevisionV4 independent test set (n=497) verifying raw predictions
+python scripts/evaluation/recompute_from_caches.py \
+  --suite revision_v4 \
+  --cache-dir outputs/artifacts/revision_v4_nf4 \
+  --verify-predictions \
+  --output-json outputs/recomputed_revision_v4.json
 
-## Commands and records
+# Run paired bootstrap CI, paired t-test, cluster-robust t-test, and Holm correction
+python scripts/evaluation/statistical_analysis.py \
+  --suite revision_v4 \
+  --cache-dir outputs/artifacts/revision_v4_nf4 \
+  --output-json outputs/stats_revision_v4.json
 
-For a run intended to support a result, record at least:
+# Recompute Round 1 BF16 RoutingDev (n=497) including leak-free MLP Top-2 Logit Fusion
+python scripts/evaluation/recompute_from_caches.py \
+  --suite round1_bf16 \
+  --cache-dir outputs/artifacts/round1_bf16_dev
 
-- the Git commit SHA and worktree state;
-- operating system, Python version, accelerator, driver, and relevant library versions;
-- model and checkpoint identifiers and checksums;
-- dataset version, license, split, and preprocessing configuration;
-- the exact command and configuration used;
-- whether predictions were generated in that run or loaded from a local cache.
+# Audit historical Exp1-Exp7 caches (ROUGE-L & Format; pass --rouge-threshold 0.40 --bertscore-threshold 0.82 to audit legacy thresholds)
+python scripts/evaluation/recompute_from_caches.py \
+  --suite legacy_exp \
+  --cache-dir outputs/artifacts/legacy_exp1_to_exp10 \
+  --allow-no-bertscore
+```
 
-The experiment runner accepts cache-backed modes, but the repository does not distribute those caches. Generate the required predictions locally before using a cache-only path.
+## 3. Tier B — Full Inference from Released Adapters & Routers (GPU)
 
-Do not describe a result as reproduced unless its environment, inputs, models, checkpoints, commands, and evaluation configuration match the intended experimental contract.
+1. Extract structured datasets and construct `General`:
+   ```bash
+   python scripts/preprocessing/build_general_dataset.py
+   ```
+2. Download raw MS COCO 2017 images (required for Direct VLM raw-image baselines and end-to-end visual recognition):
+   ```bash
+   python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
+   ```
+3. Download pretrained base models (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `FacebookAI/roberta-large`) under `base_models/`.
+4. Download trained adapters and router checkpoints:
+   ```bash
+   python scripts/download_artifacts.py --group adapters-v4
+   # Optional: also download --group adapters-bf16 or --group adapters-legacy
+   ```
+5. Prepare source-isolated `Data/` inside `checkpoints/revision_v4_nf4` and execute inference, routing, fusion, MoA, Direct VLM, and full metric scoring:
+   ```bash
+   python scripts/evaluation/run_comparison.py prepare  --work checkpoints/revision_v4_nf4
+   python scripts/evaluation/run_comparison.py predict  --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
+   python scripts/evaluation/run_comparison.py router   --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
+   python scripts/evaluation/run_comparison.py fusion   --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
+   python scripts/evaluation/run_comparison.py moa      --work checkpoints/revision_v4_nf4 --base base_models/Qwen3-8B
+   python scripts/evaluation/run_comparison.py vision   --work checkpoints/revision_v4_nf4 --vlm base_models/Qwen3-VL-8B-Instruct
+   python scripts/evaluation/run_comparison.py evaluate --work checkpoints/revision_v4_nf4 --bert base_models/roberta-large
+   ```
+
+For the standalone MLP output-space weighted logit fusion pipeline (zero test-set leakage, fitting strictly on held-out validation splits):
+
+```bash
+python scripts/evaluation/experiments/exp10_weighted_output.py --help
+```
+
+## 4. Tier C — Full Training from Scratch (GPU)
+
+```bash
+# Prepare splits, then train all 4 experts + single / specific / tagged / matched (r=256) + MoA + cross64 router
+python scripts/evaluation/run_comparison.py prepare --work outputs/train_from_scratch
+python scripts/evaluation/run_comparison.py all \
+  --work outputs/train_from_scratch \
+  --base base_models/Qwen3-8B \
+  --vlm base_models/Qwen3-VL-8B-Instruct \
+  --bert base_models/roberta-large
+```
+
+Or train individual experts using the official `datasets/splits.csv` partition:
+
+```bash
+python scripts/training/lora_moe/train_all_experts.py
+```
+
+## 5. Evaluation Protocol Contract
+
+All official paper metrics adhere to the following fixed specification:
+
+| Metric | Specification |
+| --- | --- |
+| ROUGE-L | `rouge_score.rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)` |
+| BLEU / METEOR | Hugging Face `evaluate` (`bleu`, `meteor` with NLTK WordNet/Punkt) |
+| BERTScore | `bert-score` with `FacebookAI/roberta-large` (`lang="en"`, `num_layers=17`) |
+| Format Pass | Three-part schema: non-empty `Definition:` (not `-`), `Emphasis & Caution:`, `Things to Avoid:` |
+| Semantic Pass | `ROUGE-L >= 0.50` AND `BERTScore F1 >= 0.85` (configurable; strict mode rejects silent ROUGE-only fallback) |
+| Binary F1 | Mutually exclusive `TP = fmt & sem`, `FP = fmt & ~sem`, `FN = ~fmt`; `TP + FP + FN = N` |
+| Statistical Tests | 20,000 paired bootstrap resamples (sample-level & source-group-clustered), two-sided paired t-test, CR1 cluster-robust t-test (`groups >= 5`), family-wise Holm-Bonferroni correction |
+
+## 6. Automated Offline Test Suite
+
+```bash
+python -m unittest discover -s tests -v
+```

@@ -1,16 +1,13 @@
 """
-Soft Router - 基于PEFT加权融合的软路由实现
+[LEGACY PARAMETER-SPACE BASELINE] Soft Router via PEFT `add_weighted_adapter`.
 
-功能：
-  - 加载多个LoRA adapter到同一基础模型
-  - 使用 add_weighted_adapter() 进行参数级融合
-  - 支持类型感知的soft权重构造（General域）
-  - 融合后单次前向推理，显存与单专家相同
-
-依赖：peft >= 0.6.0（add_weighted_adapter 支持）
-
-
-Date: 2026-03-04
+NOTE: This module implements historical parameter-space adapter merging
+(`add_weighted_adapter`) evaluated as a routing baseline in Exp9 Phase 2.
+It is NOT the main Req2Inst paper method. For the paper's output-space weighted
+logit fusion, see `src/routing/weighted_output.py` and
+`scripts/evaluation/experiments/exp10_weighted_output.py`. For the extended
+revision fusion pipeline (`cross64`, `Beam-A1S`, `FB-Whole-MBR`), see
+`src/experiments/{router,decode,fusion,consensus}.py`.
 """
 
 import torch

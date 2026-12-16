@@ -224,7 +224,7 @@ def _get_rougeL(metrics_dict):
     return metrics_dict.get('generation_quality', {}).get('rougeL', 0.0)
 
 
-def _load_test_data(expert_type):
+def _load_split_data(expert_type, split='test'):
     if expert_type == 'text':
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
@@ -232,9 +232,13 @@ def _load_test_data(expert_type):
     elif expert_type == 'flowchart':
         data = FlowChartDatasetLoader().load_csv_file()
     else:
-        data = GeneralDatasetLoader().load_all_data()
-    _, _, test_data = split_dataset_for_expert(data, expert_type)
-    return test_data
+        data = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
+    train_data, val_data, test_data = split_dataset_for_expert(data, expert_type, use_official_splits=True)
+    return {'train': train_data, 'val': val_data, 'test': test_data}[split]
+
+
+def _load_test_data(expert_type):
+    return _load_split_data(expert_type, split='test')
 
 
 def _load_exp9_results():
@@ -283,12 +287,30 @@ def run_phase1(args, exp9_phase1):
     FEATURE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ROUTER_CKPT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # ── 步骤1: 加载测试集 ──
-    logger.info("\n--- 步骤1: 加载测试集 ---")
+    # ── 步骤1: 加载路由器拟合分区 ──
+    # 正式复现模式严格禁止在独立测试集上训练/调参路由器（避免数据泄漏）。
+    # 默认使用官方 datasets/splits.csv 的 validation 分区进行路由器训练与早停；
+    # 仅在显式指定 --legacy-test-split 时复现历史实验流程（并打印明确警告）。
+    if not getattr(args, 'legacy_test_split', False):
+        logger.info("\n--- 步骤1: 加载 Validation 分区（零测试集泄露模式） ---")
+        logger.info(
+            "注意: 独立测试集与路由器训练/校准严格隔离。"
+            "如需端到端零泄露 MLP 输出融合或 cross64 路由，也可直接运行 "
+            "`scripts/evaluation/experiments/exp10_weighted_output.py` 或 "
+            "`scripts/evaluation/run_comparison.py router`。"
+        )
+        router_split = 'val'
+    else:
+        logger.warning(
+            "[LEGACY MODE] --legacy-test-split 已启用：历史 Exp10 Phase 1 在测试集上重建 Oracle 标签并切分训练路由器，"
+            "存在测试集交叉使用风险，仅限历史审计，不得作为正式独立测试评估。"
+        )
+        router_split = 'test'
+
     test_datasets = {}
     for et in ALL_TYPES:
-        test_datasets[et] = _load_test_data(et)
-        logger.info(f"  {et}: {len(test_datasets[et])} 条")
+        test_datasets[et] = _load_split_data(et, split=router_split)
+        logger.info(f"  {et} ({router_split}): {len(test_datasets[et])} 条")
 
     # ── 步骤2: 提取或加载特征缓存 ──
     logger.info("\n--- 步骤2: 特征提取 ---")
@@ -3066,6 +3088,10 @@ def main():
                              'token吻合率等），结果保存到debug_ensemble_diagnostics.json。'
                              '会略微降低推理速度（每步额外2次softmax+topk），'
                              '建议配合 --quick-ensemble 8 使用。')
+    parser.add_argument('--legacy-test-split', action='store_true',
+                        help='[Historical audit only] Reproduce legacy Exp10 Phase 1 behavior that '
+                             'rebuilt router labels on test splits. Disabled by default to enforce strict '
+                             'train/val/test isolation.')
     args = parser.parse_args()
 
     logger.info("=" * 80)

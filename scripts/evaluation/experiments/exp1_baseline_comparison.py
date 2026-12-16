@@ -263,14 +263,28 @@ def run(args):
     logger.info('实验1: 基线方法对比')
     logger.info('=' * 80)
 
-    # 加载数据
+    # 加载数据（正式模式严格使用 datasets/splits.csv，确保 BM25/LSA 仅在训练集建索引且零泄露）
     logger.info('加载文本数据集...')
     loader = TextDatasetLoader()
     all_data = loader.load_csv_files()
-    train_data, val_data, test_data = group_split_by_input(all_data)
+    if getattr(args, 'legacy_group_split', False):
+        train_data, val_data, test_data = group_split_by_input(all_data)
+        split_mode = 'legacy_group_split_by_input'
+    else:
+        train_data, val_data, test_data = split_dataset_for_expert(
+            all_data, 'text', use_official_splits=True
+        )
+        split_mode = 'official_splits_csv'
+        train_groups = {d.get('group_id') for d in train_data if d.get('group_id')}
+        test_groups = {d.get('group_id') for d in test_data if d.get('group_id')}
+        train_sources = {d.get('source_id') for d in train_data if d.get('source_id')}
+        test_sources = {d.get('source_id') for d in test_data if d.get('source_id')}
+        assert not (train_groups & test_groups), 'Leakage: train and test share group_id!'
+        assert not (train_sources & test_sources), 'Leakage: train and test share source_id!'
     train_inputs = set(d['input'] for d in train_data)
     test_inputs = set(d['input'] for d in test_data)
-    logger.info(f'分组划分: 训练集={len(train_data)}({len(train_inputs)}组), '
+    assert not (train_inputs & test_inputs), 'Leakage: train and test share exact input text!'
+    logger.info(f'划分模式={split_mode}: 训练集={len(train_data)}({len(train_inputs)}组), '
                 f'验证集={len(val_data)}, 测试集={len(test_data)}({len(test_inputs)}组), '
                 f'输入重叠={len(train_inputs & test_inputs)}')
 
@@ -380,6 +394,8 @@ def main():
     parser.add_argument('--only-missing', action='store_true',
                         help='Skip methods that already have a full-run cache. '
                              'Test-mode caches are treated as missing and re-run automatically.')
+    parser.add_argument('--legacy-group-split', action='store_true',
+                        help='Use historical input-only group split (279 test rows) instead of official datasets/splits.csv (247 test rows).')
     args = parser.parse_args()
 
     if args.from_cache:

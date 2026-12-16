@@ -1,40 +1,58 @@
-# Data and artifact policy
+# Data and Artifact Policy
 
-## Local-only resources
+## 1. Repository-Tracked Research Materials
 
-The following repository-root directories are local working locations and are ignored by Git:
+Small datasets, manifests, exact split tables, FlowChart diagrams/sources, prompt registries, and experiment catalogs are tracked directly in Git:
 
-| Path | Intended local content |
+| Path | Content |
 | --- | --- |
-| `base_models/` | Base model files obtained under their upstream terms |
-| `lora_weights/` | Locally trained or obtained adapter weights |
-| `checkpoints/` | Training and routing checkpoints |
-| `data/` | Locally prepared datasets and intermediate data |
-| `inputs/` | User-provided text, image, and diagram inputs |
-| `outputs/` | Generated instructions, recognition results, metrics, plots, reports, and caches |
-| `logs/` | Local runtime logs |
+| `datasets/text.zip` | 6 Text requirement CSVs (2,472 rows, 931 source IDs) |
+| `datasets/image/image_dataset.zip` | 1,000 Image visual-recognition JSONs (`Qwen3-VL-8B-Instruct`) and reference instructions |
+| `datasets/image/manifest.csv` | 1,000 MS COCO 2017 image IDs, filenames, sizes, split assignments, and SHA-256 digests |
+| `datasets/flowcharts/flowchart_dataset.zip` | 1,500 FlowChart structured JSONs and reference instructions |
+| `datasets/flowcharts/*.zip` | 1,500 rendered swimlane FlowChart PNGs across 10 topics (75 Simple / 60 Medium / 15 Complex per topic) |
+| `datasets/flowcharts/manifest.csv` | Row IDs, splits, and PNG/PlantUML SHA-256 checksums for all 1,500 FlowCharts |
+| `datasets/activity-diagrams.zip` | 1,500 PlantUML `.puml` source files matching `datasets/flowcharts/*.zip` |
+| `datasets/splits.csv` & `datasets/split_audit.json` | Exact Union-Find source-isolated partition table (4,972 rows, 3,431 origins, 1,754 groups, 30,808 isolation keys, 0 cross-split leaks) |
+| `artifacts/manifest.json` | Permanent GitHub Release URLs, sizes, SHA-256 checksums, and extraction paths |
+| `config/reference_generation_prompts.json` | Verbatim prompt registry across reference generation, visual recognition, training/inference, and zero-shot baselines |
+| `config/experiments_catalog.json` | Machine-readable mapping from paper experiments to scripts, checkpoints, and caches |
 
-These directories are not distributed with the repository. Create or populate them locally as required by the selected workflow.
+## 2. GitHub Releases Artifacts (`v1.0.0`)
 
-## Inputs
+Large model adapters, router checkpoints, and full per-sample prediction/evaluation caches are hosted via GitHub Releases (`https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0`) and installed automatically with SHA-256 verification via `scripts/download_artifacts.py`.
 
-The main inference entrypoint uses `inputs/` by default. Organize local files as:
+### Experiment Suite Distinction (Do Not Mix Across Suites)
 
-```text
-inputs/
-  text/   # .txt requirement files
-  image/  # local .jpg or .png image requirements
-  flowchart/    # local .jpg or .png diagram requirements
-```
+Each release archive is tagged with its exact experiment version, quantization precision, split cohort, and checkpoint lineage:
 
-If the directory is absent, the main entrypoint creates this structure and asks the user to add files. Local inputs may contain confidential or copyrighted material; review them before use and do not commit them.
+1. **`RevisionV4-NF4` (`adapters-v4`, `caches-revision-v4-nf4.zip`):**
+   - Single RTX 5090, `Qwen/Qwen3-8B` 4-bit NF4 double quantization, exact source-isolated `Train 3,978 / Val 497 / Independent Test 497`.
+   - LoRA adapters: `r=64, alpha=128, dropout=0.05`, target modules `['q_proj', 'k_proj', 'v_proj', 'o_proj']`, effective batch size `128`, lr `2e-4`, Val early stopping (`text` 5 ep, `image` 8 ep, `flowchart`/`uml` 6 ep, template-matched `general` 4 ep).
+   - Budget-Matched single LoRA (`matched` Val-best step 60 and `matched-last` step-324 endpoint): `r=256, alpha=512`, exact trainable parameter match (`245,366,784`) and optimization step match (`324` steps).
+   - Adapted 3-expert `MoA` (`Best-300.pt`) and leak-free `cross64` Set-Ranker router (`Router.pt`, 4-fold source-grouped CV on Val, frozen before Test).
+2. **`Round1-BF16-Dev` (`adapters-bf16`, `caches-round1-bf16.zip`):**
+   - Unquantized BF16 `Qwen/Qwen3-8B`, effective batch size `16`, fixed 4 epochs, evaluated on source-isolated `RoutingDev` (`n=497`, 267 groups).
+   - Includes leak-free 4-fold `MLP Router` (`Final.pt`, `Fold0..3.pt`) and per-sample predictions for `MLP Top-1`, `MLP Top-2 Equal Logit`, `MLP Top-2 Weighted Logit`, `cross64`, `Tier 2`, and `Tier 3`.
+3. **`Legacy-Exp1-Exp10` (`adapters-legacy`, `caches-legacy-exp1-to-exp10.zip`):**
+   - Original manuscript caches retained for forensic audit (`Exp1` grouped Text `n=279`; `Exp2`/`Exp3` `n=248/100/150/498`, including `Exp3` cross-domain matrix and `Multi-Expert-3` General-via-Text `0.4672`; `Exp4`–`Exp7` ablations; `Exp10` Phase 1 MLP features and `router_mlp_best.pt`).
+   - Note: Historical `Exp10` Phase 1 reused test splits when constructing router labels (`--legacy-test-split`); for leak-free evaluation, use `RevisionV4-NF4` or `Round1-BF16-Dev`.
+   - Note: Per-sample predictions for commercial zero-shot API baselines (`Gemini-3.0`, `GPT-5.3`, `DeepSeek-V3`, `Claude-4.5-sonnet`), a legacy `Image 0.7479` run, and a legacy `General 0.6141` output-ensemble run are not present in local archives and are therefore not fabricated or substituted.
 
-## Outputs and caches
+## 3. Local-Only Ignored Directories
 
-Generated outputs and caches are local artifacts. Code paths create their target directories when needed. Cache-backed evaluation modes require caches generated by the corresponding local inference or experiment workflow; they are not available in a fresh clone.
+The following working directories are ignored by Git and populated locally by scripts:
 
-Do not edit cached predictions or metrics to make a run appear successful. If a result is selected for public release, document the generating commit, command, model and data identifiers, metric configuration, and license or confidentiality review.
+| Directory | Populated By |
+| --- | --- |
+| `base_models/` | Hugging Face downloads (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `FacebookAI/roberta-large`) |
+| `data/` | `scripts/preprocessing/build_general_dataset.py` and `scripts/preprocessing/download_coco_images.py` |
+| `checkpoints/` | `scripts/download_artifacts.py --group adapters-*` or local training |
+| `outputs/` | `scripts/download_artifacts.py --group caches` or local evaluation runs |
+| `inputs/`, `logs/`, `lora_weights/` | Local user inference inputs, logs, and custom adapters |
 
-## Third-party terms
+## 4. Third-Party Licenses and Human Evaluation Privacy
 
-The repository license applies to the project source code unless otherwise noted. Dependencies, models, datasets, checkpoints, user inputs, and generated artifacts remain subject to their own licenses and terms. The user is responsible for obtaining and using those resources lawfully.
+- Source code in this repository is licensed under the [Apache License 2.0](../LICENSE).
+- Raw MS COCO 2017 images are fetched directly from official MS COCO mirrors under the MS COCO Terms of Use / Flickr licenses via `scripts/preprocessing/download_coco_images.py`.
+- Human evaluation materials are hosted on Zenodo (`https://zenodo.org/records/24889963`, DOI `10.5281/zenodo.24889963`) and are not duplicated in Git; `scripts/evaluation/human_eval_stats.py` reads only numeric rating arrays and ignores any respondent metadata.

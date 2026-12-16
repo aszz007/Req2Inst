@@ -41,5 +41,3 @@ seaborn>=0.13,<1
 tqdm>=4.66,<5
 psutil>=5.9,<8
 
-# Browser-assisted dataset construction scripts
-selenium>=4.15,<5

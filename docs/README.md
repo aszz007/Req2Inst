@@ -1,11 +1,10 @@
-# Documentation
+# Documentation Index
 
-Req2Inst is a research codebase for generating crowdsourcing task instructions from multimodal software requirements.
-
-- [Repository overview and usage](../README.md)
-- [Reproducibility guidance](reproducibility.md)
-- [Data and artifact policy](data-and-artifacts.md)
-- [Citation metadata](../CITATION.cff)
-- [License](../LICENSE)
-
-The repository does not distribute datasets, model weights, checkpoints, user inputs, generated outputs, or inference caches. Prepare those resources locally and follow their respective licenses and usage terms.
+- [Project README](../README.md): overview, installation, datasets, released artifacts, and reproduction paths.
+- [Reproducibility Guide](reproducibility.md): exact offline cache recomputation, GPU inference, training from scratch, metric definitions, and statistical testing.
+- [Data and Artifact Policy](data-and-artifacts.md): inventory of datasets, GitHub Release packages, checkpoint specifications, third-party licenses, and version boundaries across experiment suites.
+- [Prompt Templates](prompts.md): reference instruction generation prompts (Text, Image, FlowChart + few-shot examples), visual-to-JSON recognition prompts, fine-tuning/inference templates, and zero-shot baseline prompts.
+- [Datasets README](../datasets/README.md): schemas, provenance, SHA-256 manifests, MS COCO reconstruction, and FlowChart conversion details.
+- [Artifact Manifest](../artifacts/manifest.json): permanent GitHub Release URLs, byte sizes, SHA-256 checksums, and extraction paths.
+- [Experiments Catalog](../config/experiments_catalog.json): machine-readable mapping from research questions to scripts, configs, weights, and caches.
+- [Citation Metadata](../CITATION.cff) and [Apache-2.0 License](../LICENSE).
