@@ -89,8 +89,8 @@ Examples:
     parser.add_argument(
         '--vision-version',
         type=str,
-        default='blip2',
-        choices=['qwen3', 'blip2'],
+        default='auto',
+        choices=['auto', 'qwen3', 'blip2'],
         help='Vision model backend for offline recognition (qwen3 = Qwen3-VL-8B for UI/FlowChart; blip2 = BLIP-2 for MS COCO images)'
     )
 
@@ -169,9 +169,9 @@ def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
     if image_dir.exists():
         image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp']
         for ext in image_extensions:
-            categorized['image'].extend(image_dir.glob(f'*{ext}'))
-            categorized['image'].extend(image_dir.glob(f'*{ext.upper()}'))
-        categorized['image'] = list(set(categorized['image']))  # Remove duplicates
+            categorized['image'].extend(image_dir.rglob(f'*{ext}'))
+            categorized['image'].extend(image_dir.rglob(f'*{ext.upper()}'))
+        categorized['image'] = sorted(set(categorized['image']))  # Remove duplicates
 
     # FlowChart files
     flowchart_dir = input_dir / 'flowchart'
@@ -209,18 +209,11 @@ def recognize_images(
     # Prepare recognition script path
     recognize_script = project_root / 'scripts' / 'inference' / 'recognize_inputs.py'
 
-    # Determine input: if single file, pass file path; if multiple, pass parent directory
-    if len(image_files) == 1:
-        input_path = str(image_files[0])
-    else:
-        # All files should be in the same directory
-        input_path = str(image_files[0].parent)
-
     # Build command (unified environment, no env switching needed)
     cmd = [
         sys.executable,
         str(recognize_script),
-        '--input', input_path,
+        '--input', '-',
         '--type', rec_type,
         '--version', vision_version
     ]
@@ -231,6 +224,7 @@ def recognize_images(
         # Execute recognition script
         result = subprocess.run(
             cmd,
+            input=json.dumps([str(p.resolve()) for p in image_files]),
             capture_output=True,
             text=True,
             encoding='utf-8',

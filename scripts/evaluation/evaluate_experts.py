@@ -131,7 +131,7 @@ class ExpertEvaluator:
         Args:
             num_samples: 使用的样本数(None表示全部)
             save_predictions: 是否保存预测数据到JSON
-            batch_size: 批处理大小（默认16，适合RTX 4090 24GB推理模式）
+            batch_size: 批处理大小（默认16，适合RTX 5090 32GB推理模式）
 
         Returns:
             dict: 评估结果
@@ -199,7 +199,7 @@ class ExpertEvaluator:
         Args:
             num_samples: 使用的样本数
             save_predictions: 是否保存预测数据到JSON
-            batch_size: 批处理大小（默认16，适合RTX 4090 24GB推理模式）
+            batch_size: 批处理大小（默认16，适合RTX 5090 32GB推理模式）
 
         Returns:
             dict: 评估结果

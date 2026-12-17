@@ -6,7 +6,7 @@ Prompt Tuning训练器 - Prompt Tuning方法的训练实现（对比实验）
   - 可选BF16 训练
   - Prompt Tuning配置（soft prompts / virtual tokens）
   - 继承BaseTrainer的全部训练优化策略：
-      - RTX 4090自动检测与优化
+      - RTX 5090自动检测与优化
       - 自适应早停机制（patience根据专家类型和数据量）
       - Cosine学习率调度 + Warmup
       - 步级验证策略（FlowChart每30步，其他每50步）
@@ -56,7 +56,7 @@ class PromptTuningTrainer(BaseTrainer):
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
                  use_4bit: bool = False,
-                 use_rtx4090_optimization: bool = True,
+                 use_rtx5090_optimization: bool = True,
                  debug_samples: bool = False):
         """
         初始化Prompt Tuning训练器
@@ -66,7 +66,7 @@ class PromptTuningTrainer(BaseTrainer):
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/prompt_tuning/{expert_type}_expert/）
             use_4bit: 兼容参数，必须为 False
-            use_rtx4090_optimization: 是否启用RTX 4090优化
+            use_rtx5090_optimization: 是否启用RTX 5090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
         """
         super().__init__(
@@ -74,7 +74,7 @@ class PromptTuningTrainer(BaseTrainer):
             method_name='prompt_tuning',
             base_model_path=base_model_path,
             output_dir=output_dir,
-            use_rtx4090_optimization=use_rtx4090_optimization,
+            use_rtx5090_optimization=use_rtx5090_optimization,
             debug_samples=debug_samples
         )
 
@@ -82,20 +82,6 @@ class PromptTuningTrainer(BaseTrainer):
 
         # Prompt Tuning超参数（直接定义，便于实验调整）
         self.num_virtual_tokens = 10
-
-        # ===== NaN防护配置 =====
-        # Prompt Tuning也容易产生NaN验证损失（只训练virtual token embeddings）
-
-        # 降低学习率以防止NaN
-        original_lr = self.train_cfg.learning_rate
-        self.train_cfg.learning_rate = 5e-5
-        logger.warning("=" * 80)
-        logger.warning("Prompt Tuning NaN防护配置已启用")
-        logger.warning("=" * 80)
-        logger.warning(f"学习率调整: {original_lr} → {self.train_cfg.learning_rate} (降低75%)")
-        logger.warning("原因: Prompt Tuning只训练virtual tokens，学习率过大会导致NaN")
-        logger.warning("其他防护: 严格梯度裁剪(0.5) + NaN-aware早停 + 20% warmup")
-        logger.warning("=" * 80)
 
         # Prompt Tuning不支持load_best_model_at_end（会导致embedding shape mismatch）
         self.disable_load_best_model = True
@@ -107,28 +93,7 @@ class PromptTuningTrainer(BaseTrainer):
         self._print_training_config()
 
     def _get_batch_config(self):
-        """
-        获取Prompt Tuning专用的batch配置
-
-        保守配置以避免OOM（Prompt Tuning需要存储virtual tokens梯度）：
-        - Image/Text: batch=2, grad_accum=64
-        - FlowChart: batch=1, grad_accum=128
-        - General: batch=1, grad_accum=128
-
-        保持有效batch=128以保证训练稳定性
-
-        Returns:
-            (batch_size, gradient_accumulation_steps)
-        """
-        if self.use_rtx4090_optimization:
-            if self.expert_type in ['image', 'text']:
-                return 2, 64
-            elif self.expert_type in ['flowchart', 'general']:
-                return 1, 128
-            else:
-                return 1, 128
-        else:
-            return self.train_cfg.batch_size, self.train_cfg.gradient_accumulation_steps
+        return 1, 16
 
     def setup_model(self) -> bool:
         """

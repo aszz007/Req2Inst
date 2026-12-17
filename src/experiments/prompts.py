@@ -36,7 +36,7 @@ def prompt(row, unified=False, tagged=False):
     return text
 
 
-def records(part, expert, unified, tagged=False):
+def records(part, expert, unified, tagged=False, train_ids=None):
     if part not in ("train", "val"):
         raise ValueError("Test labels are sealed off from training")
     refs = references(part)
@@ -49,6 +49,7 @@ def records(part, expert, unified, tagged=False):
         }
         for r in partition(part)
         if expert in ("general", r["domain"])
+        and (part != "train" or train_ids is None or r["row_id"] in train_ids)
     ]
 
 

@@ -52,9 +52,9 @@ def parse_args():
     parser.add_argument(
         '--version',
         type=str,
-        default=None,
-        choices=['blip2', 'qwen3'],
-        help='Default: blip2 for open-domain images, qwen3 for flowcharts. Use qwen3 for UI.'
+        default='auto',
+        choices=['auto', 'blip2', 'qwen3'],
+        help='Auto selects BLIP-2 for photos and Qwen3-VL for UI and flowcharts.'
     )
 
     parser.add_argument(
@@ -82,97 +82,11 @@ def parse_args():
     return parser.parse_args()
 
 
-def recognize_single_file(
-        file_path: str,
-        rec_type: str,
-        version: str
-) -> Dict:
-    """
-    Recognize a single image file
-
-    Args:
-        file_path: Path to image file
-        rec_type: Recognition type ('image' or 'flowchart')
-        version: Model version
-
-    Returns:
-        dict: Recognition result
-    """
-    file_path = Path(file_path)
-
-    if not file_path.exists():
-        raise FileNotFoundError(f"File not found: {file_path}")
-
-    logger.info(f"Recognizing single file: {file_path.name}")
-    logger.info(f"Type: {rec_type}, Model: {version}")
-
-    # Initialize model
-    if rec_type == 'flowchart' and version != 'qwen3':
-        raise ValueError('FlowChart recognition requires qwen3')
-    model = Blip2VisionModel() if version == 'blip2' else VisionModel(version=version)
-
-    # Recognize based on type
-    try:
-        if rec_type == 'image':
-            result = (model.recognize_ui_screenshot if version == "qwen3" else model.recognize_image)(str(file_path))
-        else:  # flowchart
-            result = model.recognize_flowchart(str(file_path))
-
-        # Add metadata
-        result['file_path'] = str(file_path)
-        result['file_name'] = file_path.name
-        result['recognition_type'] = rec_type
-        result['model_version'] = version
-        result['timestamp'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-        logger.info(f"Recognition completed successfully")
-        return result
-
-    except Exception as e:
-        logger.error(f"Recognition failed: {e}")
-        return {
-            'file_path': str(file_path),
-            'file_name': file_path.name,
-            'recognition_type': rec_type,
-            'model_version': version,
-            'success': False,
-            'error': str(e),
-            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        }
-
-
-def recognize_directory(
-        dir_path: str,
-        rec_type: str,
-        version: str
-) -> List[Dict]:
-    """
-    Recognize all images in a directory
-
-    Args:
-        dir_path: Directory path
-        rec_type: Recognition type
-        version: Model version
-
-    Returns:
-        list: List of recognition results
-    """
-    dir_path = Path(dir_path)
-
-    if not dir_path.exists():
-        raise FileNotFoundError(f"Directory not found: {dir_path}")
-
-    # Get all image files
-    image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp']
-    image_files = []
-    for ext in image_extensions:
-        image_files.extend(dir_path.glob(f"*{ext}"))
-        image_files.extend(dir_path.glob(f"*{ext.upper()}"))
-
-    image_files = sorted(list(set(image_files)))
+def recognize_files(image_files, rec_type, version):
+    """Load one model for an explicit list of files from the same source type."""
     total = len(image_files)
 
-    logger.info(f"Found {total} image files in {dir_path}")
+    logger.info(f"Found {total} image files")
 
     if total == 0:
         logger.warning("No image files found")
@@ -234,7 +148,7 @@ def recognize_directory(
 def main():
     """Main function"""
     args = parse_args()
-    args.version = args.version or ('blip2' if args.type == 'image' else 'qwen3')
+    from scripts.inference.vision_sources import group_files
 
     logger.info("=" * 80)
     logger.info("Unified Recognition Script for Inference")
@@ -247,27 +161,21 @@ def main():
     try:
         input_path = Path(args.input)
 
-        # Determine if input is file or directory
-        if input_path.is_file():
-            logger.info("Processing single file...")
-            result = recognize_single_file(
-                file_path=str(input_path),
-                rec_type=args.type,
-                version=args.version
-            )
-            results = [result]
-
+        if args.input == "-":
+            files = [Path(name) for name in json.load(sys.stdin)]
+        elif input_path.is_file():
+            files = [input_path]
         elif input_path.is_dir():
-            logger.info("Processing directory...")
-            results = recognize_directory(
-                dir_path=str(input_path),
-                rec_type=args.type,
-                version=args.version
-            )
+            files = sorted(p for p in input_path.iterdir()
+                           if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"})
         else:
             raise ValueError(f"Input path does not exist: {input_path}")
+        if not files:
+            raise ValueError("No images found")
+        results = []
+        for backend, paths in group_files(files, args.type, args.version).items():
+            results.extend(recognize_files(paths, args.type, backend))
 
-        # Determine output path
         if args.output:
             output_file = Path(args.output)
         else:

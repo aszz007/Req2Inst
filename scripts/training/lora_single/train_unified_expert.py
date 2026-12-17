@@ -42,13 +42,13 @@ from src.utils.logger import get_logger
 logger = get_logger('training.lora_single.unified_expert')
 
 
-def detect_rtx4090() -> bool:
-    """检测是否为RTX 4090显卡"""
+def detect_rtx5090() -> bool:
+    """检测是否为RTX 5090显卡"""
     try:
         import torch
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            return 'RTX 4090' in gpu_name or 'RTX 4090D' in gpu_name
+            return 'RTX 5090' in gpu_name
     except:
         pass
     return False
@@ -125,12 +125,12 @@ def main():
         logger.error("环境验证失败，请检查依赖库")
         return 1
 
-    # 检测是否为RTX 4090
-    is_rtx4090 = detect_rtx4090()
-    use_rtx4090_opt = is_rtx4090
+    # 检测是否为RTX 5090
+    is_rtx5090 = detect_rtx5090()
+    use_rtx5090_opt = is_rtx5090
 
-    if is_rtx4090:
-        logger.info("检测到RTX 4090，启用优化配置")
+    if is_rtx5090:
+        logger.info("检测到RTX 5090，启用优化配置")
 
     # 打印实验说明
     print("=" * 80)
@@ -155,7 +155,7 @@ def main():
             expert_type='general',
             method_name='lora_single',
             use_4bit=False,
-            use_rtx4090_optimization=use_rtx4090_opt,
+            use_rtx5090_optimization=use_rtx5090_opt,
             use_domain_templates=True
         )
 

@@ -130,6 +130,8 @@ Fresh training runs use BF16 with TF32 enabled, and GPU inference uses FP16:
 
 ## 7. Inference
 
+Automatic image recognition uses the filename in `datasets/image/manifest.csv`. COCO photos use BLIP-2. Design2Code and webpage captures use Qwen3-VL-8B. Place unlisted UI screenshots in `inputs/image/ui/` or use `--vision-version qwen3` for an all-UI batch. Unmarked images default to BLIP-2. FlowChart uses Qwen3-VL-8B.
+
 Run end-to-end instruction generation on local inputs (`inputs/text/`, `inputs/image/`, `inputs/flowchart/`), supporting both **MLP Top-2 Output-Level Logit Fusion** (`top2_weighted`, manuscript main method) and **Hard Routing** (`hard`):
 
 ```bash
@@ -191,7 +193,9 @@ See [reproduction instructions](docs/reproducibility.md) for individual stages. 
 | Single LoRA, task-specific prompts, Modality-ID and Budget-Matched | `run_comparison.py` trains and evaluates `single`, `specific`, `tagged` and `matched` |
 | MLP routing and output fusion | `router` fits on development data. `fusion` scores the independent Test partition and writes `Table4.json` |
 | Adapted MoA and visual baselines | `moa` and `vision` produce Test predictions for `evaluate` |
-| Routing bounds and strategy controls | [Routing comparison](scripts/evaluation/experiments/exp9_routing_strategy.py) |
+| Fine-tuning methods | [Exp2](scripts/evaluation/experiments/exp2_compare_finetuning_methods.py) reads the grouped `Predictions.json` after `evaluate` and compares the LoRA methods with P-Tuning v2 and Prompt Tuning |
+| Training data scale | [Exp5](scripts/evaluation/experiments/exp5_data_efficiency_analysis.py) uses nested 25%, 50%, 75% and 100% Train subsets for weighted Top-2 and task-specific LoRA. Use `--prepare-only` to inspect the sampled IDs without training |
+| Routing bounds and strategy controls | [Exp9](scripts/evaluation/experiments/exp9_routing_strategy.py) uses the fitted comparison experts on Test. Hard routing follows the source modality of each sample, including in the pooled General evaluation |
 | Additional baseline, ablation and efficiency experiments | [Experiment scripts](scripts/evaluation/experiments/) |
 
 ## 11. Human Evaluation

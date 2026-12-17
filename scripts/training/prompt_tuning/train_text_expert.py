@@ -30,12 +30,12 @@ from src.utils.logger import get_logger
 logger = get_logger('training.prompt_tuning.text_expert')
 
 
-def detect_rtx4090() -> bool:
+def detect_rtx5090() -> bool:
     try:
         import torch
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            return 'RTX 4090' in gpu_name or 'RTX 4090D' in gpu_name
+            return 'RTX 5090' in gpu_name
     except:
         pass
     return False
@@ -89,18 +89,18 @@ def validate_environment() -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description='使用Prompt Tuning训练文本专家')
-    parser.add_argument('--no_rtx4090_opt', action='store_true',
-                        help='禁用RTX 4090优化（默认：自动检测）')
+    parser.add_argument('--no_rtx5090_opt', action='store_true',
+                        help='禁用RTX 5090优化（默认：自动检测）')
     args = parser.parse_args()
 
-    is_rtx4090 = detect_rtx4090()
-    use_rtx4090_opt = is_rtx4090 and not args.no_rtx4090_opt
+    is_rtx5090 = detect_rtx5090()
+    use_rtx5090_opt = is_rtx5090 and not args.no_rtx5090_opt
 
-    if is_rtx4090:
-        if use_rtx4090_opt:
-            logger.info("检测到RTX 4090，启用优化配置")
+    if is_rtx5090:
+        if use_rtx5090_opt:
+            logger.info("检测到RTX 5090，启用优化配置")
         else:
-            logger.info("检测到RTX 4090，但优化已禁用")
+            logger.info("检测到RTX 5090，但优化已禁用")
 
     print_header()
 
@@ -113,7 +113,7 @@ def main():
         trainer = PromptTuningTrainer(
             expert_type='text',
             use_4bit=False,
-            use_rtx4090_optimization=use_rtx4090_opt
+            use_rtx5090_optimization=use_rtx5090_opt
         )
     except Exception as e:
         logger.error(f"创建训练器失败: {e}")

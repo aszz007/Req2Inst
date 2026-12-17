@@ -6,7 +6,7 @@
   - 训练循环管理
   - 检查点保存
   - 训练曲线可视化
-  - RTX 4090优化配置
+  - RTX 5090优化配置
   - 早停策略
 
 作者：Training System
@@ -222,7 +222,7 @@ class BaseTrainer(ABC):
                  method_name: str,
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
-                 use_rtx4090_optimization: bool = True,
+                 use_rtx5090_optimization: bool = True,
                  debug_samples: bool = False,
                  use_domain_templates: bool = False):
         """
@@ -233,7 +233,7 @@ class BaseTrainer(ABC):
             method_name: 微调方法名称（'lora_moe', 'p_tuning', 'prompt_tuning'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则从配置获取）
-            use_rtx4090_optimization: 是否启用RTX 4090优化
+            use_rtx5090_optimization: 是否启用RTX 5090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
         """
         valid_types = ['text', 'image', 'flowchart', 'general']
@@ -242,7 +242,7 @@ class BaseTrainer(ABC):
 
         self.expert_type = expert_type
         self.method_name = method_name
-        self.use_rtx4090_optimization = use_rtx4090_optimization
+        self.use_rtx5090_optimization = use_rtx5090_optimization
         self.debug_samples = debug_samples
         self.use_domain_templates = use_domain_templates
 
@@ -301,7 +301,7 @@ class BaseTrainer(ABC):
         logger.info(f"初始化{expert_type}专家训练器（方法：{method_name}）")
         logger.info(f"基础模型: {self.base_model_path}")
         logger.info(f"输出目录: {self.output_dir}")
-        logger.info(f"RTX 4090优化: {use_rtx4090_optimization}")
+        logger.info(f"RTX 5090优化: {use_rtx5090_optimization}")
 
     def _print_training_config(self):
         """打印实际训练配置"""
@@ -315,9 +315,9 @@ class BaseTrainer(ABC):
         logger.info(f"基础模型: {self.base_model_path}")
         logger.info(f"模型版本: {self.model_version}")
 
-        if self.use_rtx4090_optimization:
-            logger.info(f"批次大小: {batch_size} (RTX 4090优化)")
-            logger.info(f"梯度累积: {gradient_accumulation_steps} (RTX 4090优化)")
+        if self.use_rtx5090_optimization:
+            logger.info(f"批次大小: {batch_size} (RTX 5090优化)")
+            logger.info(f"梯度累积: {gradient_accumulation_steps} (RTX 5090优化)")
         else:
             logger.info(f"批次大小: {batch_size}")
             logger.info(f"梯度累积: {gradient_accumulation_steps}")
@@ -406,7 +406,7 @@ class BaseTrainer(ABC):
         Returns:
             (batch_size, gradient_accumulation_steps)
         """
-        if self.use_rtx4090_optimization:
+        if self.use_rtx5090_optimization:
             return 8, 2
         else:
             return self.train_cfg.batch_size, self.train_cfg.gradient_accumulation_steps
@@ -750,8 +750,8 @@ class BaseTrainer(ABC):
             else:
                 training_args_dict['evaluation_strategy'] = 'steps'
 
-            # RTX 4090优化配置
-            if self.use_rtx4090_optimization:
+            # RTX 5090优化配置
+            if self.use_rtx5090_optimization:
                 if self.expert_type in ['flowchart', 'general'] and getattr(self, 'reduced_workers', False):
                     num_workers = 2
                     prefetch_factor = 1
@@ -871,7 +871,7 @@ class BaseTrainer(ABC):
                 'gradient_accumulation_steps': gradient_accumulation_steps,
                 'effective_batch_size': batch_size * gradient_accumulation_steps,
                 'learning_rate': self.train_cfg.learning_rate,
-                'use_rtx4090_optimization': self.use_rtx4090_optimization,
+                'use_rtx5090_optimization': self.use_rtx5090_optimization,
                 'history': cleaned_history
             }
 

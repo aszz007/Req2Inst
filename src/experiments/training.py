@@ -65,7 +65,7 @@ def matching_schedule(lengths, target_tokens, slots, width=128, seed=42):
 NAME = ("text", "image", "uml", "general", "single", "specific", "tagged", "matched")
 
 
-def train(base, work, arm, smoke=False):
+def train(base, work, arm, smoke=False, *, train_ids=None):
     import torch
     from torch.utils.data import SequentialSampler, Subset
     from transformers import Trainer, TrainerCallback, TrainingArguments, set_seed
@@ -92,7 +92,7 @@ def train(base, work, arm, smoke=False):
 
     class FixedSplit(LoRATrainer):
         def prepare_data(self):
-            tr = records("train", expert, unified, arm == "tagged")
+            tr = records("train", expert, unified, arm == "tagged", train_ids=train_ids)
             val = records("val", expert, unified, arm == "tagged")
             if smoke:
                 tr.sort(key=lambda item: -len(item["input"]))
@@ -177,7 +177,7 @@ def train(base, work, arm, smoke=False):
         base_model_path=str(base),
         output_dir=str(dest),
         use_4bit=False,
-        use_rtx4090_optimization=True,
+        use_rtx5090_optimization=True,
         lora_rank=rank,
         lora_alpha=2 * rank,
         use_domain_templates=not unified,

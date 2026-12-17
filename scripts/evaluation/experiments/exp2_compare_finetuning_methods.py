@@ -3,7 +3,7 @@
 Experiment 2: Fine-Tuning Method Comparison
 
 Compare all 5 fine-tuning methods across 4 expert types:
-  Methods: lora_moe, lora_single, p_tuning, prompt_tuning
+  Methods: weighted_top2, specific, single, p_tuning, prompt_tuning
   Expert types: text, image, flowchart, general
 
 Output: outputs/evaluations/experiments/exp2_finetuning_methods/
@@ -40,24 +40,11 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp2_finetuning_methods'
 
-METHODS = ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning']
+GROUPED = ("weighted_top2", "specific", "single")
+METHODS = [*GROUPED, "p_tuning", "prompt_tuning"]
 EXPERT_TYPES = ['text', 'image', 'flowchart', 'general']
 
-# P-Tuning v2 and Prompt Tuning use soft prompt embeddings trained in FP16/BF16.
-# Loading them onto a 4bit quantized base causes attention distribution collapse
-# (outputs random vocabulary tokens). These methods must run in FP16 during inference.
-METHODS_REQUIRE_FP16 = {'p_tuning', 'prompt_tuning'}
-
-BATCH_SIZE_MAP = {
-    'text': 16,
-    'image': 16,
-    'flowchart': 8,
-    'general': 12,
-}
-
 METHOD_CKPT_MAP = {
-    'lora_moe': lambda et: str(path_cfg.LORA_MOE_CKPTS[et]),
-    'lora_single': lambda et: str(path_cfg.LORA_SINGLE_CKPT),
     'p_tuning': lambda et: str(path_cfg.PTUNING_CKPTS[et]),
     'prompt_tuning': lambda et: str(path_cfg.PROMPT_TUNING_CKPTS[et]),
 }
@@ -111,13 +98,19 @@ def _get_checkpoint_info(method, expert_type):
 
 def run_inference_for_method_expert(method, expert_type, test_data, args):
     """Run or load cached inference for one method x expert type combination."""
+    subset = test_data[:10] if args.test_mode else test_data
+    if method in GROUPED:
+        return {"samples": [dict(prediction=args.grouped[r["row_id"]][method],
+                                 reference=r["output"]) for r in subset]}
     cache_subdir = CACHE_DIR / method
-    cache_filename = f'{expert_type}_predictions.json'
-
+    cache_filename = f"{expert_type}_smoke.json" if args.test_mode else f"{expert_type}_predictions.json"
     cached = load_predictions_cache(cache_subdir, cache_filename)
     if cached and not args.force_regenerate:
-        logger.info(f'{method}/{expert_type}: loaded from cache')
-        return cached
+        pairs = [(r["row_id"], r["input"], r["output"]) for r in subset]
+        if [(r.get("row_id"), r.get("input"), r.get("reference")) for r in cached["samples"]] == pairs:
+            return cached
+    if args.from_cache:
+        raise ValueError(f"Missing or mismatched cache for {method}/{expert_type}")
 
     logger.info(f'{method}/{expert_type}: running inference...')
     ckpt_path = METHOD_CKPT_MAP[method](expert_type)
@@ -131,7 +124,7 @@ def run_inference_for_method_expert(method, expert_type, test_data, args):
 
     if not expert.load_model():
         logger.error(f'{method}/{expert_type}: model load failed')
-        return None
+        raise RuntimeError(f"Cannot load {method}/{expert_type}")
 
     inputs = [d['input'] for d in test_data]
     references = [d['output'] for d in test_data]
@@ -139,24 +132,23 @@ def run_inference_for_method_expert(method, expert_type, test_data, args):
     if args.test_mode:
         inputs, references = inputs[:10], references[:10]
 
-    effective_batch_size = 1 if method in METHODS_REQUIRE_FP16 else BATCH_SIZE_MAP.get(expert_type, 8)
+    effective_batch_size = 1
     try:
         predictions = expert.batch_generate_instruction(inputs, batch_size=effective_batch_size)
     except Exception as e:
         logger.error(f'{method}/{expert_type}: generation failed: {e}')
         logger.error(traceback.format_exc())
-        expert.unload_model()
-        return None
+        raise
     finally:
         expert.unload_model()
 
     samples = [
-        {'index': i, 'input': inp, 'prediction': pred, 'reference': ref}
-        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references))
+        {'index': i, 'row_id': subset[i]['row_id'], 'input': inp, 'prediction': pred, 'reference': ref}
+        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references, strict=True))
     ]
     save_predictions_cache(
         samples, method, expert_type, {'ckpt': ckpt_path, 'test_mode': args.test_mode},
-        cache_subdir, cache_filename
+        cache_subdir, cache_filename, split="test"
     )
     return load_predictions_cache(cache_subdir, cache_filename)
 
@@ -211,39 +203,20 @@ def run(args):
         'results': {},
     }
     results_table = {}
-
+    from src.experiments.data import read
+    rows = read(args.work / "Predictions.json")
+    args.grouped = {r["row_id"].replace("uml:", "flowchart:", 1): r["predictions"] for r in rows}
+    if len(args.grouped) != len(rows) or any(set(GROUPED) - set(v) for v in args.grouped.values()):
+        raise ValueError("Duplicate Test IDs or missing grouped methods")
     for expert_type in EXPERT_TYPES:
-        logger.info(f'\n=== Expert Type: {expert_type} ===')
-        try:
-            test_data = _load_test_data(expert_type)
-            logger.info(f'Test samples: {len(test_data)}')
-        except Exception as e:
-            logger.error(f'load {expert_type} data failed: {e}')
-            continue
+        test_data = _load_test_data(expert_type)
+        expected = {i for i in args.grouped if expert_type == "general" or i.startswith(expert_type + ":")}
+        if not expected or len(test_data) != len(expected) or {r["row_id"] for r in test_data} != expected:
+            raise ValueError(f"Grouped Test IDs differ for {expert_type}")
 
         for method in METHODS:
             label = f'{method}/{expert_type}'
             logger.info(f'\n--- {label} ---')
-
-            # --only-missing: skip if a valid full-run cache exists.
-            # Test-mode caches (test_mode=true in metadata) are treated as missing
-            # so a subsequent full run always regenerates them automatically.
-            if getattr(args, 'only_missing', False):
-                import json as _json
-                cache_file = CACHE_DIR / method / f'{expert_type}_predictions.json'
-                if cache_file.exists():
-                    try:
-                        _raw = _json.loads(cache_file.read_text())
-                        _is_test = (
-                            _raw.get('test_mode', False)
-                            or _raw.get('metadata', {}).get('test_mode', False)
-                        )
-                    except Exception:
-                        _is_test = False
-                    if not _is_test:
-                        logger.info(f'{label}: cache exists, skipping (--only-missing)')
-                        continue
-                    logger.info(f'{label}: test-mode cache detected, will re-run inference')
 
             try:
                 cached = run_inference_for_method_expert(method, expert_type, test_data, args)
@@ -255,7 +228,10 @@ def run(args):
                 refs = [s['reference'] for s in cached['samples']]
                 m = compute_all_metrics(preds, refs, use_bertscore=not args.no_bertscore)
 
-                ckpt_path, adapter_mb, training_m = _get_checkpoint_info(method, expert_type)
+                if method in GROUPED:
+                    ckpt_path, adapter_mb, training_m = str(args.work / "Predictions.json"), None, None
+                else:
+                    ckpt_path, adapter_mb, training_m = _get_checkpoint_info(method, expert_type)
                 q = m.get('generation_quality', {})
                 b = m.get('binary_classification', {})
 
@@ -270,7 +246,7 @@ def run(args):
                 entry = {
                     'n_samples': len(preds),
                     'checkpoint': ckpt_path,
-                    'adapter_size_mb': round(adapter_mb, 2),
+                    'adapter_size_mb': round(adapter_mb, 2) if adapter_mb is not None else None,
                     'generation_quality': q_summary,
                     'format_metrics': fmt_summary,
                     'binary_classification': b_summary,
@@ -285,17 +261,18 @@ def run(args):
                     f'{label}: BLEU={q.get("bleu", 0):.4f} '
                     f'ROUGE-L={q.get("rougeL", 0):.4f} '
                     f'F1={b.get("f1_score", 0):.4f} '
-                    f'adapter_size={adapter_mb:.1f}MB'
+
                 )
             except Exception as e:
                 logger.error(f'{label} failed: {e}')
                 logger.error(traceback.format_exc())
+                raise
 
     EXP_DIR.mkdir(parents=True, exist_ok=True)
-    save_experiment_results(results, EXP_DIR, 'results.json')
+    save_experiment_results(results, EXP_DIR, 'smoke.json' if args.test_mode else 'results.json')
 
     try:
-        plot_grouped_bar(results_table, EXP_DIR)
+        plot_grouped_bar(results_table, EXP_DIR / 'smoke' if args.test_mode else EXP_DIR)
     except Exception as e:
         logger.warning(f'plot failed: {e}')
 
@@ -317,16 +294,15 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description='Exp2: Fine-tuning method comparison')
+    parser.add_argument("--work", type=Path, default=project_root / "outputs/comparison")
     parser.add_argument('--force-regenerate', action='store_true')
     parser.add_argument('--from-cache', action='store_true')
     parser.add_argument('--no-bertscore', action='store_true')
     parser.add_argument('--test-mode', action='store_true',
                         help='Use 10 samples only')
-    parser.add_argument('--only-missing', action='store_true',
-                        help='Skip method/expert combos that already have a full-run cache. '
-                             'Test-mode caches are treated as missing and re-run automatically.')
+    parser.add_argument('--only-missing', action='store_true', help='Reuse matching soft-prompt caches')
     args = parser.parse_args()
-    if args.from_cache:
+    if args.from_cache or args.only_missing:
         args.force_regenerate = False
     run(args)
 

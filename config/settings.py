@@ -500,11 +500,11 @@ class TrainingConfig:
     flowchart_test_ratio: float = 0.1
 
 @dataclass
-class TrainingConfig4090:
-    """针对RTX 4090优化的训练配置（保持与论文 Table 1 一致）"""
+class TrainingConfig5090:
+    """针对RTX 5090优化的训练配置（保持与论文 Table 1 一致）"""
 
-    # ===== 基础训练参数（4090优化，有效batch=16）=====
-    batch_size = 8  # 从4提升到8（4090显存充足）
+    # ===== 基础训练参数（5090优化，有效batch=16）=====
+    batch_size = 8  # 从4提升到8（5090显存充足）
     gradient_accumulation_steps = 2  # 从4降到2（保持有效batch=16）
     num_epochs = 10
     learning_rate = 2e-4
@@ -513,10 +513,10 @@ class TrainingConfig4090:
     lr_scheduler_type = "cosine"
     max_seq_length = 2048  # 支持长文本（FlowChart和Text数据集包含长样本）
 
-    # ===== 4090专属优化 =====
+    # ===== 5090专属优化 =====
     use_flash_attention = True  # 启用Flash Attention 2（提速30%）
-    bf16 = True  # 使用BF16（4090支持，比FP16更稳定）
-    tf32 = True  # 启用TF32（4090特有，免费提速）
+    bf16 = True  # 使用BF16（5090支持，比FP16更稳定）
+    tf32 = True  # 启用TF32
 
     # ===== 数据加载优化 =====
     dataloader_num_workers = 8  # 从2提升到8（充分利用CPU）
@@ -524,7 +524,7 @@ class TrainingConfig4090:
     dataloader_prefetch_factor = 4  # 预加载4个batch
 
     # ===== 梯度优化 =====
-    gradient_checkpointing = False  # 4090显存足够，关闭以提速
+    gradient_checkpointing = False  # 5090显存足够，关闭以提速
     max_grad_norm = 1.0
 
     # ===== 保存策略 =====
@@ -534,7 +534,7 @@ class TrainingConfig4090:
     logging_steps = 5  # 从10降到5（更频繁的日志）
 
     # ===== 优化器配置 =====
-    optimizer_type = "adamw_torch_fused"  # 融合优化器（4090提速15%）
+    optimizer_type = "adamw_torch_fused"  # 融合优化器
     adam_beta1 = 0.9
     adam_beta2 = 0.999
     adam_epsilon = 1e-8
@@ -547,7 +547,7 @@ class PTuningV2Config:
     # Prefix长度（virtual tokens数量）
     num_virtual_tokens: int = 20  # 根据论文推荐，适合中等任务
 
-    # Encoder配置（针对24GB显存优化）
+    # Encoder配置（针对32GB显存优化）
     encoder_hidden_size: int = 64  # 从128降至64，显存减半，质量影响<5%
     encoder_num_layers: int = 2  # MLP encoder的层数
     encoder_dropout: float = 0.1  # Dropout率
@@ -655,7 +655,7 @@ class DeviceConfig:
         检测是否为高端GPU
 
         高端GPU定义（支持高效fp16，显存>=20GB）：
-        - RTX 4090 (24GB)
+        - RTX 5090 (32GB)
         - RTX 4080 (16GB)
         - A100 (40GB/80GB)
         - H100 (80GB)
@@ -672,7 +672,7 @@ class DeviceConfig:
 
         # 高端GPU列表
         high_end_keywords = [
-            '4090', '4080',  # RTX 40系高端
+            '5090', '5080', '4080',
             'a100', 'h100', 'a6000',  # 数据中心GPU
             'v100',  # 上一代数据中心GPU
         ]

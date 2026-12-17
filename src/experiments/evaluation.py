@@ -170,6 +170,8 @@ def summarise(rows):
     for domain, label in DOMAINS:
         subset = [r for r in rows if domain == "general" or r["domain"] == domain]
         for arm in sorted({k for r in subset for k in r["metrics"]}):
+            if domain == "general" and arm in ("DirectVLM", "ZeroShotJSON"):
+                continue
             values = [r["metrics"][arm] for r in subset if arm in r["metrics"]]
             tp, fp, fn = (sum(v[k] for v in values) for k in ("tp", "fp", "fn"))
             reports.append({

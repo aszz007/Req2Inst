@@ -44,7 +44,7 @@ class LoRATrainer(BaseTrainer):
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
                  use_4bit: bool = False,
-                 use_rtx4090_optimization: bool = True,
+                 use_rtx5090_optimization: bool = True,
                  debug_samples: bool = False,
                  lora_rank: Optional[int] = None,
                  lora_alpha: Optional[int] = None,
@@ -62,7 +62,7 @@ class LoRATrainer(BaseTrainer):
             method_name=method_name,
             base_model_path=base_model_path,
             output_dir=output_dir,
-            use_rtx4090_optimization=use_rtx4090_optimization,
+            use_rtx5090_optimization=use_rtx5090_optimization,
             debug_samples=debug_samples,
             use_domain_templates=use_domain_templates
         )

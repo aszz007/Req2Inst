@@ -63,6 +63,9 @@ def train(base, work, val, smoke=False):
     out = work / "MoA"
     out.mkdir(exist_ok=True)
     if (out / "Finished.json").is_file():
+        done = read(out / "Finished.json")
+        if done.get("schedule_version") != 2 or done["step"] != (1 if smoke else 300):
+            raise ValueError("Incompatible MoA run. Choose a fresh work directory.")
         return
     lm, model = make(base, work, training=True)
     lm.tokenizer.padding_side = "right"
@@ -81,14 +84,16 @@ def train(base, work, val, smoke=False):
     examples = {rid: tokenize(r, trrefs) for rid, r in relevant.items()}
     vals = [(DOMAINS.index(r["domain"]), tokenize(r, valrefs)) for r in val]
     parameters = model.expert_parameters()
-    optimizer = torch.optim.AdamW(parameters.values(), lr=1e-5, weight_decay=0.01)
+    optimizer = torch.optim.AdamW(parameters.values(), lr=2e-4, weight_decay=0.01, fused=True)
     scheduler = get_cosine_schedule_with_warmup(optimizer, 0 if smoke else 30, len(schedule))
     collator = InstructionDataCollator(lm.tokenizer, pad_to_multiple_of=8)
     cursor = out / "Resume.pt"
-    state = {"step": 0, "seconds": 0.0, "tokens": 0, "peak": 0.0, "best": None, "wait": 0, "validation": []}
+    state = {"step": 0, "seconds": 0.0, "tokens": 0, "peak": 0.0, "best": None, "schedule_version": 2, "validation": []}
     if cursor.is_file():
         restored = torch.load(cursor, map_location="cpu", weights_only=True)
         state = restored["meter"]
+        if state.get("schedule_version") != 2:
+            raise ValueError("Incompatible MoA schedule. Choose a fresh work directory.")
         model.load_expert_parameters(restored["parameters"])
         optimizer.load_state_dict(restored["optimizer"])
         scheduler.load_state_dict(restored["scheduler"])
@@ -108,8 +113,6 @@ def train(base, work, val, smoke=False):
 
     steps_per_epoch = 1 if smoke else 150
     for i in range(state["step"], len(schedule)):
-        if state["wait"] >= 2:
-            break
         model.train()
         batch = [(DOMAINS.index(r["domain"]), examples[r["row_id"]]) for r in schedule[i]]
         target_tokens = sum(int(x["labels"].ne(-100).sum()) for _, x in batch)
@@ -139,9 +142,6 @@ def train(base, work, val, smoke=False):
                 name = f"Best-{step}.pt"
                 save(out / name, cpu_parameters())
                 state["best"] = {"loss": score, "step": step, "file": name}
-                state["wait"] = 0
-            else:
-                state["wait"] += 1
         if step % (1 if smoke else 10) == 0 or step == len(schedule):
             state["seconds"] = prior_time + perf_counter() - start
             state["peak"] = max(state["peak"], torch.cuda.max_memory_reserved() / 2**20)

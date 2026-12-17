@@ -220,7 +220,7 @@ class FlowChartExpert(BaseExpert):
 
         Args:
             input_data_list: FlowChart数据列表
-            batch_size: 批处理大小（默认8，适合RTX 4090 24GB）
+            batch_size: 批处理大小（默认8，适合RTX 5090 32GB）
 
         Returns:
             list: 生成的指令列表

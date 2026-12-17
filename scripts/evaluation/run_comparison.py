@@ -15,14 +15,17 @@ SINGLES = ("single", "specific", "tagged", "matched")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("prepare", "all", *STAGES))
+    parser.add_argument("stage", choices=("scale-plan", "scale-train", "prepare", "all", *STAGES))
     parser.add_argument("--work", type=Path, default=REPO / "outputs/comparison")
     parser.add_argument("--datasets", type=Path, default=REPO / "datasets", help="Tracked datasets directory for prepare")
     parser.add_argument("--assets", type=Path, default=REPO)
     parser.add_argument("--base", type=Path, default=REPO / "base_models/Qwen3-8B")
     parser.add_argument("--vlm", type=Path, default=REPO / "base_models/Qwen3-VL-8B-Instruct")
     parser.add_argument("--bert", type=Path, default=REPO / "base_models/roberta-large")
+    parser.add_argument("--train-percent", type=int, choices=(25, 50, 75, 100))
     args = parser.parse_args()
+    if args.stage.startswith("scale-") != (args.train_percent is not None):
+        parser.error("--train-percent is required exclusively for scale-plan and scale-train")
     work = args.work.resolve()
     os.environ["REQ2INST_RUN"] = str(work)
     from src.experiments.data import DATA, EXPERTS, partition
@@ -62,7 +65,18 @@ def main():
             )
         return
     base = args.base.resolve()
-    if args.stage == "train":
+    if args.stage.startswith("scale-"):
+        from scripts.evaluation.experiments.exp5_data_efficiency_analysis import bind_scale
+        ids = bind_scale(work, partition, args.train_percent)
+        if args.stage == "scale-plan":
+            return
+        from src.experiments.training import train
+        for arm in (*EXPERTS, "specific"):
+            train(base, work, arm, train_ids=ids)
+            gc.collect()
+    elif args.stage == "train":
+        if (work / "Scale.json").exists():
+            parser.error("Use a separate work directory for full-data comparisons.")
         from src.experiments.training import train
 
         for arm in (*EXPERTS, *SINGLES):

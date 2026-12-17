@@ -6,7 +6,7 @@ P-Tuning v2训练器 - P-Tuning v2方法的训练实现（对比实验）
   - 可选BF16 训练
   - P-Tuning v2配置（Prefix Tuning - 通过MLP编码器学习前缀表示）
   - 继承BaseTrainer的全部训练优化策略：
-      - RTX 4090自动检测与优化
+      - RTX 5090自动检测与优化
       - 自适应早停机制（patience根据专家类型和数据量）
       - Cosine学习率调度 + Warmup
       - 步级验证策略（FlowChart每30步，其他每50步）
@@ -51,7 +51,7 @@ class PTuningTrainer(BaseTrainer):
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
                  use_4bit: bool = False,
-                 use_rtx4090_optimization: bool = True,
+                 use_rtx5090_optimization: bool = True,
                  debug_samples: bool = False):
         """
         初始化P-Tuning v2训练器
@@ -61,7 +61,7 @@ class PTuningTrainer(BaseTrainer):
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/p_tuning/{expert_type}_expert/）
             use_4bit: 兼容参数，必须为 False
-            use_rtx4090_optimization: 是否启用RTX 4090优化
+            use_rtx5090_optimization: 是否启用RTX 5090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
         """
         super().__init__(
@@ -69,7 +69,7 @@ class PTuningTrainer(BaseTrainer):
             method_name='p_tuning',
             base_model_path=base_model_path,
             output_dir=output_dir,
-            use_rtx4090_optimization=use_rtx4090_optimization,
+            use_rtx5090_optimization=use_rtx5090_optimization,
             debug_samples=debug_samples
         )
 
@@ -79,13 +79,6 @@ class PTuningTrainer(BaseTrainer):
         self.num_virtual_tokens = 20
         self.encoder_hidden_size = 128  # 从64增加到128，提升稳定性
         self.prefix_projection = True
-
-        # 学习率：1e-3为prefix encoder的标准配置
-        # 根本原因修复（gradient checkpointing导致past_key_values被清空）后
-        # 恢复为有效学习率，原2e-5为临时workaround
-        original_lr = self.train_cfg.learning_rate
-        self.train_cfg.learning_rate = 1e-3
-        logger.info(f"学习率设置: {original_lr} -> {self.train_cfg.learning_rate} (prefix encoder标准配置)")
 
         # P-Tuning v2不支持gradient checkpointing
         # 原因: Qwen3的gradient checkpointing实现会强制past_key_values=None，
@@ -115,8 +108,8 @@ class PTuningTrainer(BaseTrainer):
         logger.info("  1. encoder_hidden_size=128 (平衡性能和稳定性)")
         logger.info("  2. 序列长度: 统一2048 (base_trainer管理)")
         logger.info("  3. 启用expandable_segments (减少碎片)")
-        logger.info("  4. batch_size=1 + 梯度累积=128")
-        logger.info("  5. 学习率=1e-3 (prefix encoder标准配置)")
+        logger.info("  4. batch_size=1 + 梯度累积=16")
+        logger.info(f"  5. 学习率={self.train_cfg.learning_rate}")
         logger.info("  6. SDPA内存高效注意力 (base_trainer加载模型时启用)")
         logger.info("  7. MLP-level activation checkpointing (setup_model中启用)")
         logger.info("注意: P-Tuning v2不支持layer-level gradient checkpointing，已禁用")
@@ -124,18 +117,7 @@ class PTuningTrainer(BaseTrainer):
         self._print_training_config()
 
     def _get_batch_config(self):
-        """
-        获取P-Tuning v2专用的batch配置
-
-        P-Tuning v2不能使用gradient checkpointing，显存占用更大
-        统一使用保守配置避免OOM：
-        - 所有专家：batch=1, grad_accum=128（有效batch=128）
-
-        Returns:
-            (batch_size, gradient_accumulation_steps)
-        """
-        # 统一配置，避免text和image专家OOM
-        return 1, 128
+        return 1, 16
 
     def _enable_mlp_activation_checkpointing(self):
         """
@@ -230,7 +212,7 @@ class PTuningTrainer(BaseTrainer):
             # cast, there is a dtype mismatch between the float32 prefix key/values and
             # the bfloat16 attention layers, which causes NaN in eval (where autocast
             # is not active) while training loss stays valid (autocast bridges the gap).
-            model_dtype = torch.bfloat16 if self.use_rtx4090_optimization else torch.float16
+            model_dtype = torch.bfloat16
             if hasattr(self.model, 'prompt_encoder'):
                 self.model.prompt_encoder.to(model_dtype)
                 logger.info(f"Prefix encoder已转换为{model_dtype}，与基础模型dtype保持一致")
@@ -270,7 +252,7 @@ class PTuningTrainer(BaseTrainer):
                         if hasattr(attn, 'q_proj'):
                             logger.info(f"  base_model.layers[0].self_attn.q_proj.weight: dtype={attn.q_proj.weight.dtype}")
 
-            logger.info(f"  目标dtype: {model_dtype} ({'bfloat16' if self.use_rtx4090_optimization else 'float16'})")
+            logger.info(f"  目标dtype: {model_dtype}")
             logger.info("=" * 80)
 
             trainable_params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)

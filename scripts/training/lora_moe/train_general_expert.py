@@ -40,18 +40,18 @@ def print_header():
     print("=" * 80)
     print()
 
-def detect_rtx4090() -> bool:
-    """检测是否为RTX 4090显卡"""
+def detect_rtx5090() -> bool:
+    """检测是否为RTX 5090显卡"""
     try:
         import torch
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            return 'RTX 4090' in gpu_name or 'RTX 4090D' in gpu_name
+            return 'RTX 5090' in gpu_name
     except:
         pass
     return False
 
-def print_config(use_4bit: bool, use_rtx4090_opt: bool):
+def print_config(use_4bit: bool, use_rtx5090_opt: bool):
     """打印训练配置"""
     path_cfg = get_path_config()
     train_cfg = get_training_config()
@@ -73,8 +73,8 @@ def print_config(use_4bit: bool, use_rtx4090_opt: bool):
     print(f"  - Target Modules: {lora_cfg.target_modules}")
     print()
 
-    if use_rtx4090_opt:
-        print(f"训练参数 (RTX 4090优化):")
+    if use_rtx5090_opt:
+        print(f"训练参数 (RTX 5090优化):")
         print(f"  - Batch Size: 8 (优化后)")
         print(f"  - Gradient Accumulation: 2 (优化后)")
         print(f"  - 有效Batch Size: 16")
@@ -173,12 +173,12 @@ def main():
         logger.error("环境验证失败，请检查依赖库")
         return 1
 
-    # 检测是否为RTX 4090
-    is_rtx4090 = detect_rtx4090()
-    use_rtx4090_opt = is_rtx4090  # 自动启用优化
+    # 检测是否为RTX 5090
+    is_rtx5090 = detect_rtx5090()
+    use_rtx5090_opt = is_rtx5090  # 自动启用优化
 
-    if is_rtx4090:
-        logger.info("检测到RTX 4090，启用优化配置")
+    if is_rtx5090:
+        logger.info("检测到RTX 5090，启用优化配置")
 
     # 创建训练器（会自动打印实际配置）
     logger.info(f"创建通用专家训练器...")
@@ -186,7 +186,7 @@ def main():
         trainer = LoRATrainer(
             expert_type='general',
             use_4bit=False,
-            use_rtx4090_optimization=use_rtx4090_opt,
+            use_rtx5090_optimization=use_rtx5090_opt,
             lora_preset=args.lora_preset,
             effective_batch_size=args.effective_batch_size,
             use_domain_templates=not args.unified_template,

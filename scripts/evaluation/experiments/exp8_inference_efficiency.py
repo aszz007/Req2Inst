@@ -101,7 +101,7 @@ N_THROUGHPUT_TEST = 10
 # 需要FP16推理的方法 —— 统一FP16策略: 所有GPU方法均使用FP16
 # (消除量化策略差异对延迟/显存对比的干扰, 推荐在RTX 5090 32GB VRAM上运行)
 
-# 各方法吞吐测量时的最优batch size (FP16, RTX 5090 32GB VRAM)
+# 各方法吞吐测量时的batch size (FP16, RTX 5090 32GB VRAM)
 # (CPU基线使用批量处理; P-Tuning/Prompt Tuning因位置敏感必须batch=1)
 THROUGHPUT_BATCH = {
     'bm25': 'bulk',
@@ -204,11 +204,20 @@ def _gpu_current_mb():
 # Adapter / 索引磁盘大小
 # ---------------------------------------------------------------------------
 
+def _ensemble_storage(args):
+    from src.experiments.ensemble import adapter_files, EXPERTS
+    router, *files = adapter_files(args)
+    sizes = {expert: sum(p.stat().st_size for p in files[i:i + 2]) / (1024 ** 2)
+             for expert, i in zip(EXPERTS, range(0, len(files), 2), strict=True)}
+    router_size = router.stat().st_size / (1024 ** 2)
+    return dict(per_expert_mb=sizes, router_mb=router_size,
+                total_mb=sum(sizes.values()) + router_size)
+
+
 def _disk_size_mb(method, args):
     """返回指定方法的权重或索引磁盘大小 (MB)."""
     if method == 'lora_moe':
-        from src.experiments.ensemble import adapter_files
-        return sum(p.stat().st_size for p in adapter_files(args)) / (1024 ** 2)
+        return _ensemble_storage(args)["total_mb"]
     try:
         ckpt_map = {
             'lora_single': getattr(path_cfg, 'LORA_SINGLE_CKPT', None),
@@ -909,6 +918,7 @@ def run(args):
                 'throughput_n_samples': tp_info['n_samples'],
                 'peak_gpu_memory_mb': round(peak_mem, 1),
                 'adapter_size_mb': round(adapter_mb, 2),
+                **({'storage': _ensemble_storage(args)} if method == 'lora_moe' else {}),
                 **out_len_stats,
             }
             results['methods'][method] = entry

@@ -42,7 +42,7 @@ def print_header():
     print()
 
 
-def print_config(use_4bit: bool, use_rtx4090: bool):
+def print_config(use_4bit: bool, use_rtx5090: bool):
     """打印训练配置"""
     path_cfg = get_path_config()
     train_cfg = get_training_config()
@@ -63,8 +63,8 @@ def print_config(use_4bit: bool, use_rtx4090: bool):
     print(f"  - Target Modules: {lora_cfg.target_modules}")
     print()
 
-    if use_rtx4090:
-        print(f"训练参数 (RTX 4090优化):")
+    if use_rtx5090:
+        print(f"训练参数 (RTX 5090优化):")
         print(f"  - Batch Size: 8 (优化后)")
         print(f"  - Gradient Accumulation: 2 (优化后)")
         print(f"  - 有效Batch Size: 16")
@@ -134,10 +134,10 @@ def validate_environment():
             print(f"CUDA可用: {gpu_name}")
             print(f"显存: {gpu_memory:.2f}GB")
 
-            # 检测是否为4090
-            is_rtx4090 = 'RTX 4090' in gpu_name or 'RTX 4090D' in gpu_name
-            if is_rtx4090:
-                print(f"检测到RTX 4090，将启用优化配置")
+            # 检测是否为5090
+            is_rtx5090 = 'RTX 5090' in gpu_name
+            if is_rtx5090:
+                print(f"检测到RTX 5090，将启用优化配置")
 
         else:
             logger.warning("CUDA不可用，将使用CPU训练（速度极慢）")
@@ -150,13 +150,13 @@ def validate_environment():
     return True
 
 
-def detect_rtx4090() -> bool:
-    """检测是否为RTX 4090显卡"""
+def detect_rtx5090() -> bool:
+    """检测是否为RTX 5090显卡"""
     try:
         import torch
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            return 'RTX 4090' in gpu_name or 'RTX 4090D' in gpu_name
+            return 'RTX 5090' in gpu_name
     except:
         pass
     return False
@@ -166,8 +166,8 @@ def main():
     """主训练流程"""
     # 解析命令行参数
     parser = argparse.ArgumentParser(description='训练FlowChart专家（BF16+TF32, r=96, 全线性层, 有效batch=16, max 10轮）')
-    parser.add_argument('--no_rtx4090_opt', action='store_true',
-                        help='禁用RTX 4090优化（默认：自动检测）')
+    parser.add_argument('--no_rtx5090_opt', action='store_true',
+                        help='禁用RTX 5090优化（默认：自动检测）')
     parser.add_argument('--lora-preset', choices=('conservative', 'flowchart', 'budget_matched', 'modality_id'),
                         default='flowchart',
                         help='LoRA 配置预设（conservative: Table 1 r=64 全线性层；默认 flowchart: Table 9 r=96 全线性层）')
@@ -175,15 +175,15 @@ def main():
                         help='有效训练 batch size（默认: 16）')
     args = parser.parse_args()
 
-    # 检测是否为RTX 4090
-    is_rtx4090 = detect_rtx4090()
-    use_rtx4090_opt = is_rtx4090 and not args.no_rtx4090_opt
+    # 检测是否为RTX 5090
+    is_rtx5090 = detect_rtx5090()
+    use_rtx5090_opt = is_rtx5090 and not args.no_rtx5090_opt
 
-    if is_rtx4090:
-        if use_rtx4090_opt:
-            logger.info("检测到RTX 4090，启用优化配置")
+    if is_rtx5090:
+        if use_rtx5090_opt:
+            logger.info("检测到RTX 5090，启用优化配置")
         else:
-            logger.info("检测到RTX 4090，但优化已禁用")
+            logger.info("检测到RTX 5090，但优化已禁用")
 
     # 打印标题
     print_header()
@@ -199,7 +199,7 @@ def main():
         trainer = LoRATrainer(
             expert_type='flowchart',
             use_4bit=False,
-            use_rtx4090_optimization=use_rtx4090_opt,
+            use_rtx5090_optimization=use_rtx5090_opt,
             lora_preset=args.lora_preset,
             effective_batch_size=args.effective_batch_size,
         )
