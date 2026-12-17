@@ -161,7 +161,13 @@ def messages(row, mode, image):
             message = body[s : body.index("<|im_end|>", s)].strip()
             messages.append({"role": role, "content": [{"type": "text", "text": message}]})
         return messages
-    direct = read(Path(__file__).with_name("visual_prompts.json"))[row["domain"]]
+    prompts_cfg = read(Path(__file__).with_name("visual_prompts.json"))
+    prompt_key = row["domain"]
+    if prompt_key == "image" and (
+        row["row_id"].startswith("image:design2code_") or row["row_id"].startswith("image:webpage_")
+    ) and "image_ui" in prompts_cfg:
+        prompt_key = "image_ui"
+    direct = prompts_cfg[prompt_key]
     return [
         {"role": "system", "content": [{"type": "text", "text": direct["system"]}]},
         {

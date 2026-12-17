@@ -314,7 +314,7 @@ def main():
                 if args.source_type == 'ui_screenshot':
                     image_folder = path_cfg.DESIGN2CODE_DIR
                 else:
-                    image_folder = path_cfg.COCO_1K_DIR if path_cfg.COCO_1K_DIR.exists() else path_cfg.COCO_500_DIR
+                    image_folder = path_cfg.COCO_500_DIR if path_cfg.COCO_500_DIR.exists() else path_cfg.COCO_1K_DIR
                 print(f"[提示] 使用默认输入目录: {image_folder}")
                 print(f"[提示] 可使用 --input 参数指定其他目录\n")
 

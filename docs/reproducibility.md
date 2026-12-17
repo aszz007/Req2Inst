@@ -45,9 +45,11 @@ python scripts/evaluation/statistical_analysis.py \
    ```bash
    python scripts/preprocessing/build_general_dataset.py
    ```
-2. Download raw MS COCO 2017 images (required for Direct VLM raw-image baselines and end-to-end visual recognition):
+2. Reconstruct raw visual assets (required for Direct VLM raw-image baselines and end-to-end visual recognition):
    ```bash
-   python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
+   python scripts/preprocessing/prepare_design2code_images.py --output-dir data/raw/image/design2code_484
+   python scripts/preprocessing/capture_webpage_screenshots.py unpack --output-dir data/raw/image/webpage_captures
+   python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_500
    ```
 3. Download pretrained base models (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `Salesforce/blip2-opt-2.7b` for MS COCO offline preprocessing, and `FacebookAI/roberta-large`) under `base_models/`.
 4. Download trained adapters and router checkpoints:

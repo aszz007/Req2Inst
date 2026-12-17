@@ -74,18 +74,42 @@ def _read_text_rows(datasets_dir: Path) -> list[dict]:
 
 
 def _read_image_rows(datasets_dir: Path) -> list[dict]:
+    manifest_by_row: dict[str, dict[str, str]] = {}
+    manifest_csv = datasets_dir / "image" / "manifest.csv"
+    if manifest_csv.is_file():
+        with manifest_csv.open(encoding="utf-8-sig", newline="") as handle:
+            for mrow in csv.DictReader(handle):
+                manifest_by_row[mrow["row_id"].strip()] = mrow
+
     rows = []
     with zipfile.ZipFile(datasets_dir / "image" / "image_dataset.zip") as archive:
         with archive.open("image_dataset.csv") as handle:
             reader = csv.DictReader(line.decode("utf-8-sig") for line in handle)
             for rec in reader:
                 header = rec["Header"].strip()
+                row_id = f"image:{header}"
+                meta = manifest_by_row.get(row_id, {})
+                source_type = (meta.get("source_type") or "").strip().lower()
+                if not source_type:
+                    if header.startswith("design2code_"):
+                        source_type = "design2code"
+                    elif header.startswith("webpage_"):
+                        source_type = "webpage_capture"
+                    else:
+                        source_type = "coco"
+                default_source_id = (
+                    f"design2code:{header[len('design2code_'):]}"
+                    if header.startswith("design2code_")
+                    else f"webpage:{header[len('webpage_'):]}"
+                    if header.startswith("webpage_")
+                    else f"coco:{header}"
+                )
                 rows.append(
                     {
-                        "row_id": f"image:{header}",
+                        "row_id": row_id,
                         "domain": "image",
-                        "corpus": "ms_coco_2017",
-                        "original_source_id": f"coco:{header}",
+                        "corpus": source_type,
+                        "original_source_id": (meta.get("source_id") or default_source_id).strip(),
                         "input": (rec.get("Description") or "").strip(),
                         "instruction": (rec.get("Instruction") or "").strip(),
                     }

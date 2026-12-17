@@ -4,12 +4,12 @@ This directory stores the structured datasets, exact split tables, FlowChart dia
 
 ## Partition Summary
 
-[`splits.csv`](splits.csv) assigns every sample (`4,972` rows total) to a unique `row_id`, `domain`, `source_id`, `group_id` (Union-Find connected component), and `split` (`train` / `val` / `test`). [`split_audit.json`](split_audit.json) records the verified audit (**3,431** origins, **1,754** connected groups, **30,808** isolation keys, **0** cross-split leaks).
+[`splits.csv`](splits.csv) assigns every sample (`4,972` rows total) to a unique `row_id`, `domain`, `source_id`, `group_id` (Union-Find connected component), and `split` (`train` / `val` / `test`). [`split_audit.json`](split_audit.json) records the verified audit (**3,431** origins, **1,754** connected groups, **25,506** isolation keys, **0** cross-split leaks).
 
 | Domain | Total | Train | Validation | Test | Key Format |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Text | 2,472 | 1,978 | 247 | 247 | `text:{corpus}:{id}` |
-| Image | 1,000 | 800 | 100 | 100 | `image:{coco_image_id}` |
+| Image | 1,000 | 800 | 100 | 100 | `image:design2code_{idx}`, `image:webpage_{idx}`, `image:{coco_image_id}` |
 | FlowChart | 1,500 | 1,200 | 150 | 150 | `flowchart:{topic}_{complexity}_{idx}` |
 | General | 4,972 | 3,978 | 497 | 497 | Exact partition-wise union of the three domains |
 
@@ -26,19 +26,39 @@ Run `python scripts/preprocessing/build_general_dataset.py` to extract all modal
 
 ## Image (`image/`)
 
-In the manuscript (Section 3.1.1 & 3.1.2), the visual preprocessing framework covers two complementary image sources: **UI design screenshots** (484 `Design2Code` samples + 16 captured webpage screenshots processed offline with `Qwen/Qwen3-VL-8B-Instruct` via `recognize_image.py --source-type ui_screenshot --backend qwen3_vl`) and **MS COCO open-domain images** (processed offline with `BLIP-2` via `recognize_image.py --source-type coco --backend blip2`, or optionally `Qwen/Qwen3-VL-8B-Instruct`).
+The Image modality contains **1,000** visual samples (`800` Train / `100` Validation / `100` Test) drawn equally from two complementary visual sources (`400/50/50` each):
 
-The repository-tracked `datasets/image/` snapshot preserves the unmodified 1,000-row MS COCO 2017 structured JSON archive paired with GPT-5.3 three-part reference instructions:
+1. **500 UI design screenshots** (software-related visual specifications for frontend development tasks; offline extraction uses `Qwen/Qwen3-VL-8B-Instruct` via `recognize_image.py --source-type ui_screenshot --backend qwen3_vl`):
+   - **484** samples from [`SALT-NLP/Design2Code-hf`](https://huggingface.co/datasets/SALT-NLP/Design2Code-hf) (`source_type=design2code`, `387` Train / `48` Validation / `49` Test).
+   - **16** supplemental webpage screenshots captured using the Design2Code-style headless Chromium capture workflow (`source_type=webpage_capture`, `13` Train / `2` Validation / `1` Test), archived with both HTML sources and rendered `1280x1024` PNGs in [`image/webpage_captures.zip`](image/webpage_captures.zip).
+2. **500 MS COCO 2017 open-domain images** (generic image annotation tasks; offline extraction uses `BLIP-2` via `recognize_image.py --source-type coco --backend blip2`, `source_type=coco`, `400` Train / `50` Validation / `50` Test).
 
-- [`image/image_dataset.zip`](image/image_dataset.zip): contains `image_dataset.csv` (`1,000` rows, columns `Header` = MS COCO image ID, `Description` = structured JSON with `description` and `details: {objects, scene, spatial_info}`, `Instruction` = reference instruction).
-- [`image/manifest.csv`](image/manifest.csv): maps every `row_id` to its `source_id` (`coco:<id>`), `group_id`, `split`, `coco_image_id`, `coco_filename` (`000000000009.jpg`), image dimensions, file size, and SHA-256 checksum.
-- Raw MS COCO JPEG files are governed by MS COCO Terms of Use / Flickr licenses and are downloaded and verified directly from official MS COCO mirrors via:
+Tracked files under `datasets/image/`:
+
+- [`image/image_dataset.zip`](image/image_dataset.zip): contains `image_dataset.csv` (`1,000` rows, columns `Header`, `Description` structured JSON, `Instruction` three-part reference instruction).
+- [`image/manifest.csv`](image/manifest.csv): maps every `row_id` to `source_id` (`design2code:<idx>`, `webpage:<idx>`, `coco:<id>`), `group_id`, `split`, `source_type`, `original_id`, `filename`, image dimensions, file size, SHA-256 checksum, source dataset, and license note.
+- [`image/webpage_captures.zip`](image/webpage_captures.zip): HTML sources and rendered PNG screenshots for all 16 supplemental webpage captures.
+
+Reconstruct and SHA-256 verify all 1,000 raw visual assets locally:
 
 ```bash
-python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
+# 484 Design2Code PNG screenshots (Hugging Face)
+python scripts/preprocessing/prepare_design2code_images.py --output-dir data/raw/image/design2code_484
+
+# 16 supplemental webpage screenshots (unpack or re-capture HTML via headless Chromium)
+python scripts/preprocessing/capture_webpage_screenshots.py unpack --output-dir data/raw/image/webpage_captures
+
+# 500 MS COCO 2017 JPEG images (official MS COCO mirrors; governed by MS COCO / Flickr licenses)
+python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_500
 ```
 
-Example Image JSON input schema:
+Example UI design screenshot JSON input schema:
+
+```json
+{"description":"A medium-contrast SaaS analytics dashboard titled \"PulseMetrics SaaS Analytics Dashboard\" structured with top header bar, sidebar panel, hero or introductory header section, main content area.","details":{"page_modules":["top header bar","sidebar panel","main content area","structured card grid","structured data table"],"ui_components":["navigation links (7)","action buttons (Export CSV)","search input bar","dropdown selectors","tabular rows and columns"],"scene":"SaaS analytics dashboard","spatial_info":"wide desktop viewport (1280x1024px) combining a side navigation column with a top bar and central main workspace."}}
+```
+
+Example MS COCO image annotation JSON input schema:
 
 ```json
 {"description":"A cup on a table.","details":{"objects":["cup","table"],"scene":"kitchen","spatial_info":{"cup":"on the table"}}}

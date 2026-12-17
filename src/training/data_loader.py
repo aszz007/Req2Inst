@@ -600,12 +600,18 @@ class ImageDatasetLoader:
                     header_val = header_val[:-2]
                 row_id = header_val if header_val.startswith("image:") else f"image:{header_val}"
                 stem = row_id.split(":", 1)[1]
+                if stem.startswith("design2code_"):
+                    source_id = f"design2code:{stem[len('design2code_'):]}"
+                elif stem.startswith("webpage_"):
+                    source_id = f"webpage:{stem[len('webpage_'):]}"
+                else:
+                    source_id = f"coco:{stem}"
                 prompt = ImageInstructionTemplate.build_prompt(description)
 
                 all_data.append({
                     'row_id': row_id,
                     'domain': 'image',
-                    'source_id': f"coco:{stem}",
+                    'source_id': source_id,
                     'input': description,
                     'input_with_prompt': prompt,
                     'output': instruction,

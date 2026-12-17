@@ -125,6 +125,10 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual(report["unique_sources"], 3431)
         self.assertEqual(report["unique_groups"], 1754)
         self.assertEqual(report["text_sources"], 931)
+        self.assertEqual(
+            report["image_sources"],
+            {"design2code": 484, "webpage_capture": 16, "coco": 500},
+        )
         self.assertEqual(report["cross_split_leaks"], 0)
         self.assertEqual(report["counts"], EXPECTED_SPLIT_COUNTS)
 
@@ -662,11 +666,18 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual(get_lora_config("flowchart").rank, 96)
         self.assertEqual(get_lora_config("flowchart").alpha, 192)
 
-        ui_prompt = ImageInstructionTemplate.build_ui_prompt(
-            {"description": "Login webpage", "details": {"page_modules": ["header", "login form"], "ui_components": ["input", "button"]}}
-        )
+        from models.prompt_templates.general_template import GeneralInstructionTemplate
+
+        ui_json = {
+            "description": "Login webpage",
+            "details": {"page_modules": ["header", "login form"], "ui_components": ["input", "button"], "scene": "login portal"},
+        }
+        ui_prompt = ImageInstructionTemplate.build_ui_prompt(ui_json)
         self.assertIn("page_modules", ui_prompt)
         self.assertIn("frontend software engineering", ui_prompt)
+        self.assertEqual(ImageInstructionTemplate.build_prompt(ui_json), ui_prompt)
+        self.assertEqual(GeneralInstructionTemplate.detect_input_type(ui_json), "image")
+        self.assertIn("frontend UI implementation", GeneralInstructionTemplate.build_prompt(ui_json, force_type="image"))
 
         # Manuscript Section 3.2 example omits optional 'In this task,' prefix and must score 1.0 format validity
         manuscript_example = (

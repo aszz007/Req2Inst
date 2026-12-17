@@ -1,11 +1,12 @@
-"""Download and SHA-256 verify the 1,000 MS COCO 2017 images used in Req2Inst.
+"""Download and SHA-256 verify the 500 MS COCO 2017 images used in Req2Inst.
 
-The Image modality in Req2Inst uses 1,000 MS COCO 2017 images identified by
+The Image modality in Req2Inst comprises 500 UI design screenshots (484 from
+Design2Code + 16 captured webpages) and 500 MS COCO 2017 images indexed in
 `datasets/image/manifest.csv`. Because MS COCO images are governed by the
 MS COCO Terms of Use and upstream Flickr image licenses, raw JPEG files are not
-redistributed in this repository. This script fetches each image directly from
-the official MS COCO image server and verifies its SHA-256 digest against the
-manifest.
+redistributed in this repository. This script fetches each MS COCO image
+(`source_type == "coco"`) directly from the official MS COCO image server and
+verifies its SHA-256 digest against the manifest.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "datasets" / "image" / "manifest.csv"
-DEFAULT_OUTPUT = REPO_ROOT / "data" / "raw" / "image" / "coco_1k"
+DEFAULT_OUTPUT = REPO_ROOT / "data" / "raw" / "image" / "coco_500"
 COCO_MIRRORS = (
     "http://images.cocodataset.org/train2017/{filename}",
     "http://images.cocodataset.org/val2017/{filename}",
@@ -38,7 +39,7 @@ def sha256_file(path: Path) -> str:
 
 
 def fetch_one(row: dict, output_dir: Path, timeout: int, verify_only: bool) -> tuple[str, str]:
-    filename = row["coco_filename"]
+    filename = row.get("filename") or row["coco_filename"]
     expected = row["sha256"].strip().lower()
     target = output_dir / filename
 
@@ -84,7 +85,10 @@ def main() -> int:
     args = parser.parse_args()
 
     with args.manifest.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+        rows = [
+            row for row in csv.DictReader(handle)
+            if (row.get("source_type") or "coco").strip().lower() == "coco"
+        ]
 
     if args.split != "all":
         rows = [row for row in rows if row["split"] == args.split]

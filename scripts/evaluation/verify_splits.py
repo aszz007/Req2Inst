@@ -78,7 +78,7 @@ def verify_all(datasets_dir: Path) -> dict:
     assert len(text_rows) == 2472, f"Expected 2472 text rows, got {len(text_rows)}"
     assert len(text_sources) == 931, f"Expected 931 text sources, got {len(text_sources)}"
 
-    # 4. Verify Image dataset (1,000 rows, manifest + structured JSON)
+    # 4. Verify Image dataset (1,000 rows: 484 Design2Code + 16 captured webpages + 500 MS COCO)
     image_rows = {}
     with zipfile.ZipFile(datasets_dir / "image" / "image_dataset.zip") as zf:
         with zf.open("image_dataset.csv") as handle:
@@ -93,6 +93,26 @@ def verify_all(datasets_dir: Path) -> dict:
         img_manifest = list(csv.DictReader(handle))
     assert len(img_manifest) == 1000
     assert {r["row_id"] for r in img_manifest} == set(image_rows.keys())
+    img_source_counts = Counter((r.get("source_type") or "").strip().lower() for r in img_manifest)
+    assert img_source_counts == {"design2code": 484, "webpage_capture": 16, "coco": 500}, (
+        f"Expected 484 design2code + 16 webpage_capture + 500 coco, got {dict(img_source_counts)}"
+    )
+    for rec in img_manifest:
+        sp_row = by_row[rec["row_id"]]
+        assert rec["source_id"] == sp_row["source_id"], f"Image manifest source_id mismatch on {rec['row_id']}"
+        assert rec["group_id"] == sp_row["group_id"], f"Image manifest group_id mismatch on {rec['row_id']}"
+        assert rec["split"] == sp_row["split"], f"Image manifest split mismatch on {rec['row_id']}"
+
+    webpage_zip = datasets_dir / "image" / "webpage_captures.zip"
+    assert webpage_zip.is_file(), f"Missing supplemental webpage screenshots archive: {webpage_zip}"
+    with zipfile.ZipFile(webpage_zip) as wzf:
+        for rec in img_manifest:
+            if rec["source_type"] == "webpage_capture":
+                png_member = f"png/{rec['filename']}"
+                raw_png = wzf.read(png_member)
+                assert hashlib.sha256(raw_png).hexdigest() == rec["sha256"], (
+                    f"Webpage capture SHA-256 mismatch for {rec['filename']}"
+                )
 
     # 5. Verify FlowChart dataset (1,500 rows, 10 topics x 75/60/15, PNG & PUML hashes)
     fc_rows = {}
@@ -152,6 +172,7 @@ def verify_all(datasets_dir: Path) -> dict:
         "unique_sources": len({r["source_id"] for r in split_rows}),
         "unique_groups": len({r["group_id"] for r in split_rows}),
         "text_sources": len(text_sources),
+        "image_sources": dict(img_source_counts),
         "checked_isolation_keys": len(isolation_memberships),
         "cross_split_leaks": len(key_leaks),
         "counts": {

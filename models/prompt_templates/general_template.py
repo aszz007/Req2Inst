@@ -33,7 +33,7 @@ Things to Avoid: List prohibited operations or confusing elements. Use "-" if no
 CRITICAL RULES:
 - Each section must be on a separate line
 - Each line must start with the section label (Definition: / Emphasis & Caution: / Things to Avoid:)
-- For image tasks, explicitly mention "draw bounding boxes" in Definition
+- For image annotation tasks, explicitly mention "draw bounding boxes" in Definition; for UI screenshot tasks, specify target page modules and UI components
 - For FlowChart tasks, describe the workflow and participating roles in Definition
 - Keep all sections concise
 - Output ONLY these three lines, nothing else"""
@@ -59,15 +59,17 @@ CRITICAL RULES:
         try:
             parsed = json.loads(input_str)
             if isinstance(parsed, dict):
-                # 检查是否为图像描述JSON
+                # 检查是否为图像描述JSON（MS COCO 开放域图像或 UI 设计截图）
                 if 'description' in parsed and 'details' in parsed:
                     details = parsed.get('details', {})
-                    # 图像特征:有objects和scene
-                    if 'objects' in details and 'scene' in details:
-                        return 'image'
-                    # FlowChart特征:有diagram_type
-                    if 'diagram_type' in details:
-                        return 'flowchart'
+                    if isinstance(details, dict):
+                        if ('objects' in details and 'scene' in details) or (
+                            'page_modules' in details or 'ui_components' in details
+                        ):
+                            return 'image'
+                        # FlowChart特征:有diagram_type
+                        if 'diagram_type' in details:
+                            return 'flowchart'
 
                 # 检查是否为FlowChart描述JSON
                 if ('diagram_type' in parsed or {'nodes', 'edges'} <= parsed.keys()
@@ -161,7 +163,27 @@ CRITICAL RULES:
 
         # 根据类型构建不同的用户消息
         if input_type == 'image':
-            user_message = f"""Image description (JSON format):
+            is_ui = False
+            try:
+                _parsed_img = json.loads(input_str)
+                if isinstance(_parsed_img, dict) and isinstance(_parsed_img.get('details'), dict):
+                    is_ui = (
+                        'page_modules' in _parsed_img['details']
+                        or 'ui_components' in _parsed_img['details']
+                    )
+            except (json.JSONDecodeError, TypeError):
+                pass
+            if is_ui:
+                user_message = f"""UI design description (JSON format):
+```json
+{input_str}
+```
+
+Task: Generate a frontend UI implementation instruction for crowdsourcing workers specifying the page modules and core UI components.
+
+{GeneralInstructionTemplate.FORMAT_INSTRUCTIONS}"""
+            else:
+                user_message = f"""Image description (JSON format):
 ```json
 {input_str}
 ```

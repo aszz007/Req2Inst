@@ -14,18 +14,23 @@ from scripts.preprocessing.build_final_dataset.api_client import DEFAULT_MODEL, 
 from scripts.preprocessing.build_final_dataset.image.generate_instructions import (
     DEFAULT_OUTPUT_CSV,
     build_image_reference_prompt,
+    is_ui_screenshot_json,
     parse_image_instruction,
 )
 
 
-def is_valid_image_instruction(text: str) -> bool:
+def is_valid_image_instruction(text: str, description: str = "") -> bool:
     if not text or "ERROR:" in text:
         return False
     parsed = parse_image_instruction(text)
     if not parsed:
         return False
-    first_line = parsed.splitlines()[0]
-    return "in this task," in first_line.lower() and "bounding box" in first_line.lower()
+    first_line = parsed.splitlines()[0].lower()
+    if "in this task," not in first_line:
+        return False
+    if is_ui_screenshot_json(description):
+        return True
+    return "bounding box" in first_line
 
 
 def main() -> int:
@@ -40,7 +45,10 @@ def main() -> int:
         fieldnames = list(reader.fieldnames or [])
         rows = list(reader)
 
-    failed = [i for i, r in enumerate(rows) if not is_valid_image_instruction(str(r.get("Instruction", "") or ""))]
+    failed = [
+        i for i, r in enumerate(rows)
+        if not is_valid_image_instruction(str(r.get("Instruction", "") or ""), str(r.get("Description", "") or ""))
+    ]
     print(f"Found {len(failed)}/{len(rows)} image rows requiring repair in {args.csv.name}")
     if args.audit_only or not failed:
         return 0

@@ -40,7 +40,16 @@ def prepare_keys(row, assets_root):
         if not row["source_id"].strip():
             raise ValueError(f"Missing Text lineage {old_id}")
     else:
-        source = ("coco:" if domain == "image" else "plantuml:") + old_id.split(":", 1)[1]
+        stem = old_id.split(":", 1)[1]
+        if domain == "image":
+            if stem.startswith("design2code_"):
+                source = f"design2code:{stem[len('design2code_'):]}"
+            elif stem.startswith("webpage_"):
+                source = f"webpage:{stem[len('webpage_'):]}"
+            else:
+                source = f"coco:{stem}"
+        else:
+            source = f"plantuml:{stem}"
         path = source_asset(row, assets_root)
         actual = signature(path)
         keys.add(("asset", actual))
@@ -366,15 +375,30 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
     visual_rows = []
     if assets_root is not None:
         assets_root = Path(assets_root)
-        coco_dir = assets_root / "data" / "raw" / "image" / "coco_1k"
+        coco_dirs = (
+            assets_root / "data" / "raw" / "image" / "coco_500",
+            assets_root / "data" / "raw" / "image" / "coco_1k",
+        )
+        d2c_dir = assets_root / "data" / "raw" / "image" / "design2code_484"
+        web_dirs = (
+            assets_root / "data" / "raw" / "image" / "webpage_captures" / "png",
+            assets_root / "data" / "raw" / "image" / "webpage_captures",
+        )
         fc_dir = assets_root / "data" / "raw" / "flowchart" / "diagrams"
         for rec in sorted(by_part["test"], key=lambda x: x["row_id"]):
             if rec["domain"] == "image":
                 cid = rec["row_id"].split(":", 1)[1]
-                cand = coco_dir / f"{cid.zfill(12)}.jpg"
-                if not cand.is_file():
-                    cand = coco_dir / f"{cid}.jpg"
-                if cand.is_file():
+                candidates = []
+                if cid.startswith("design2code_"):
+                    candidates.append(d2c_dir / f"{cid}.png")
+                elif cid.startswith("webpage_"):
+                    candidates.extend(d / f"{cid}.png" for d in web_dirs)
+                else:
+                    for cdir in coco_dirs:
+                        candidates.append(cdir / f"{cid.zfill(12)}.jpg")
+                        candidates.append(cdir / f"{cid}.jpg")
+                cand = next((p for p in candidates if p.is_file()), None)
+                if cand is not None:
                     h = signature(cand)
                     dest = ROOT / "VisualAssets" / h
                     dest.parent.mkdir(parents=True, exist_ok=True)

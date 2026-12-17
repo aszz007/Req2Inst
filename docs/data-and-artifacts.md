@@ -7,13 +7,14 @@ Small datasets, manifests, exact split tables, FlowChart diagrams/sources, promp
 | Path | Content |
 | --- | --- |
 | `datasets/text.zip` | 6 Text requirement CSVs (2,472 rows, 931 source IDs) |
-| `datasets/image/image_dataset.zip` | 1,000 Image visual-recognition JSONs (`Qwen3-VL-8B-Instruct`) and reference instructions |
-| `datasets/image/manifest.csv` | 1,000 MS COCO 2017 image IDs, filenames, sizes, split assignments, and SHA-256 digests |
+| `datasets/image/image_dataset.zip` | 1,000 Image structured visual JSONs and three-part reference instructions (484 Design2Code UI + 16 captured webpages + 500 MS COCO) |
+| `datasets/image/manifest.csv` | 1,000 Image provenance records (`design2code` / `webpage_capture` / `coco`), original IDs, dimensions, split assignments, and SHA-256 digests |
+| `datasets/image/webpage_captures.zip` | HTML sources and rendered `1280x1024` PNGs for the 16 supplemental captured webpage UI screenshots |
 | `datasets/flowcharts/flowchart_dataset.zip` | 1,500 FlowChart structured JSONs and reference instructions |
 | `datasets/flowcharts/*.zip` | 1,500 rendered swimlane FlowChart PNGs across 10 topics (75 Simple / 60 Medium / 15 Complex per topic) |
 | `datasets/flowcharts/manifest.csv` | Row IDs, splits, and PNG/PlantUML SHA-256 checksums for all 1,500 FlowCharts |
 | `datasets/activity-diagrams.zip` | 1,500 PlantUML `.puml` source files matching `datasets/flowcharts/*.zip` |
-| `datasets/splits.csv` & `datasets/split_audit.json` | Exact Union-Find source-isolated partition table (4,972 rows, 3,431 origins, 1,754 groups, 30,808 isolation keys, 0 cross-split leaks) |
+| `datasets/splits.csv` & `datasets/split_audit.json` | Exact Union-Find source-isolated partition table (4,972 rows, 3,431 origins, 1,754 groups, 25,506 isolation keys, 0 cross-split leaks) |
 | `artifacts/manifest.json` | Permanent GitHub Release URLs, sizes, SHA-256 checksums, and extraction paths |
 | `config/reference_generation_prompts.json` | Verbatim prompt registry across reference generation, visual recognition, training/inference, and zero-shot baselines |
 | `config/experiments_catalog.json` | Machine-readable mapping from paper experiments to scripts, checkpoints, and caches |
@@ -59,7 +60,7 @@ The following working directories are ignored by Git and populated locally by sc
 | Directory | Populated By |
 | --- | --- |
 | `base_models/` | Hugging Face downloads (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `Salesforce/blip2-opt-2.7b`, `FacebookAI/roberta-large`) |
-| `data/` | `scripts/preprocessing/build_general_dataset.py` and `scripts/preprocessing/download_coco_images.py` |
+| `data/` | `scripts/preprocessing/build_general_dataset.py`, `prepare_design2code_images.py`, `capture_webpage_screenshots.py`, and `download_coco_images.py` |
 | `checkpoints/` | `scripts/download_artifacts.py --group adapters-*` or local training |
 | `outputs/` | `scripts/download_artifacts.py --group caches` or local evaluation runs |
 | `inputs/`, `logs/`, `lora_weights/` | Local user inference inputs, logs, and custom adapters |
@@ -67,5 +68,5 @@ The following working directories are ignored by Git and populated locally by sc
 ## 4. Third-Party Licenses and Human Evaluation Privacy
 
 - Source code in this repository is licensed under the [Apache License 2.0](../LICENSE).
-- Raw MS COCO 2017 images are fetched directly from official MS COCO mirrors under the MS COCO Terms of Use / Flickr licenses via `scripts/preprocessing/download_coco_images.py`.
+- Raw Design2Code UI screenshots are fetched directly from Hugging Face (`SALT-NLP/Design2Code-hf`) via `scripts/preprocessing/prepare_design2code_images.py`, the 16 supplemental webpage captures are archived in `datasets/image/webpage_captures.zip` under Apache-2.0, and raw MS COCO 2017 images are fetched directly from official MS COCO mirrors under the MS COCO Terms of Use / Flickr licenses via `scripts/preprocessing/download_coco_images.py`.
 - Human evaluation evaluator backgrounds and protocol are documented in [human-evaluation.md](human-evaluation.md); raw questionnaires and rating sheets are hosted on Zenodo (`https://zenodo.org/records/24889963`, DOI `10.5281/zenodo.24889963`) and are not duplicated in Git. Use the offline allow-list converter `scripts/evaluation/convert_human_eval_excel.py` with `config/human_eval_field_mapping.example.json` to strip any non-allowlisted respondent columns locally before running `scripts/evaluation/human_eval_stats.py`.

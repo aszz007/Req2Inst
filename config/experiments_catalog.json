@@ -46,10 +46,18 @@
         "val": 100,
         "test": 100
       },
-      "source_dataset": "MS COCO 2017 (1,000 images with Qwen3-VL-8B-Instruct structured JSON and reference instructions)",
+      "composition": {
+        "design2code": 484,
+        "webpage_capture": 16,
+        "coco": 500
+      },
+      "source_dataset": "500 UI design screenshots (484 SALT-NLP/Design2Code-hf + 16 captured webpages, Qwen3-VL-8B-Instruct) and 500 MS COCO 2017 images (BLIP-2)",
       "files": [
         "datasets/image/image_dataset.zip",
         "datasets/image/manifest.csv",
+        "datasets/image/webpage_captures.zip",
+        "scripts/preprocessing/prepare_design2code_images.py",
+        "scripts/preprocessing/capture_webpage_screenshots.py",
         "scripts/preprocessing/download_coco_images.py"
       ]
     },

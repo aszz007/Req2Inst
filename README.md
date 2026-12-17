@@ -9,7 +9,7 @@ Req2Inst is a multi-expert LoRA framework for transforming multimodal software r
 Req2Inst processes three requirement modalities and supports both modality-specific and mixed-modality (**General**) workloads:
 
 - **Text:** natural-language software requirements (`2,472` samples across 6 software requirement corpora: `GANNT`, `WARC`, `CCHIT`, `InfusionPump`, `CM1`, and `MODIS`), supported by TextRank sentence extraction, dependency parsing, Algorithm 1 augmentation (`RSR`, `BT`, `RWS`), and three-criterion manual quality filtering (`src/preprocessing/text_preprocessing.py`).
-- **Image:** visual requirements (`1,000` samples). The manuscript framework supports two complementary visual preprocessing pipelines: **UI design screenshots** (`Design2Code` + webpage captures processed with `Qwen/Qwen3-VL-8B-Instruct` to extract page module structures and UI components) and **MS COCO open-domain images** (processed with `BLIP-2` or `Qwen/Qwen3-VL-8B-Instruct` to extract visual entities and attributes). The repository-tracked `datasets/image/` snapshot preserves the 1,000-row MS COCO structured JSON archive unmodified.
+- **Image:** visual requirements (`1,000` samples) combining two complementary visual sources: **500 UI design screenshots** (`484` from [`SALT-NLP/Design2Code-hf`](https://huggingface.co/datasets/SALT-NLP/Design2Code-hf) and `16` supplemental webpage screenshots captured via the Design2Code-style headless capture workflow, processed with `Qwen/Qwen3-VL-8B-Instruct` to extract page module structures and core UI components) and **500 MS COCO 2017 open-domain images** (processed with `BLIP-2` to extract salient visual entities and attributes for image annotation tasks).
 - **FlowChart:** procedural workflow diagrams across 10 software engineering domains (`1,500` diagrams = 75 Simple, 60 Medium, 15 Complex per domain, inspired by Roboflow UML use-case structures and processed with `Qwen/Qwen3-VL-8B-Instruct`).
 - **General:** partition-wise union of all three modalities (`4,972` samples = `3,978` Train / `497` Validation / `497` Test).
 
@@ -60,7 +60,7 @@ All structured datasets, split tables, FlowChart PNGs/PlantUML sources, and Imag
 | Modality | Total | Train | Validation | Test | Repository Files |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Text | 2,472 | 1,978 | 247 | 247 | `datasets/text.zip` (6 CSVs, 931 source IDs) |
-| Image | 1,000 | 800 | 100 | 100 | `datasets/image/image_dataset.zip`, `datasets/image/manifest.csv` |
+| Image | 1,000 | 800 | 100 | 100 | `datasets/image/image_dataset.zip`, `datasets/image/manifest.csv`, `datasets/image/webpage_captures.zip` (484 Design2Code + 16 captured webpages + 500 MS COCO) |
 | FlowChart | 1,500 | 1,200 | 150 | 150 | `datasets/flowcharts/flowchart_dataset.zip`, `datasets/flowcharts/*.zip`, `datasets/flowcharts/manifest.csv`, `datasets/activity-diagrams.zip` |
 | General | 4,972 | 3,978 | 497 | 497 | Partition-wise union of the three modalities via `scripts/preprocessing/build_general_dataset.py` |
 
@@ -70,12 +70,19 @@ Extract the structured CSVs into `data/dataset/` and construct the pooled `Gener
 python scripts/preprocessing/build_general_dataset.py
 ```
 
-### Raw MS COCO Images (Image Modality)
+### Raw Visual Assets (Image Modality: 500 UI Screenshots + 500 MS COCO)
 
-Because raw MS COCO 2017 photographs are governed by the MS COCO Terms of Use and upstream Flickr licenses, raw JPEG files are not redistributed in Git. `datasets/image/manifest.csv` records every MS COCO image ID, filename, image dimension, split assignment, and SHA-256 digest. Download and verify all 1,000 raw images directly from the official MS COCO mirror:
+`datasets/image/manifest.csv` records every sample's `source_type` (`design2code`, `webpage_capture`, or `coco`), original ID, filename, image dimensions, split assignment (`400/50/50` UI and `400/50/50` MS COCO), and SHA-256 digest:
 
 ```bash
-python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
+# 1. Download and SHA-256 verify the 484 Design2Code UI screenshots from Hugging Face
+python scripts/preprocessing/prepare_design2code_images.py --output-dir data/raw/image/design2code_484
+
+# 2. Extract and SHA-256 verify the 16 supplemental webpage screenshots (HTML + PNG)
+python scripts/preprocessing/capture_webpage_screenshots.py unpack --output-dir data/raw/image/webpage_captures
+
+# 3. Download and SHA-256 verify the 500 MS COCO 2017 images from official MS COCO mirrors
+python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_500
 ```
 
 ### FlowChart Diagrams and PlantUML Sources
@@ -97,7 +104,7 @@ Exact source-isolated split assignments are fixed in [`datasets/splits.csv`](dat
 - FlowChart `topic × complexity` family keys and normalized PlantUML source hashes;
 - Normalized input strings, canonical JSON hashes, and rendered specific/general prompt hashes.
 
-Verified audit statistics (from `datasets/split_audit.json`): **4,972** samples, **3,431** origins, **1,754** connected groups, **30,808** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` strictly reads `datasets/splits.csv` across all training, inference, retrieval, routing, and evaluation entrypoints (no random re-splitting or missing-ID fallback; explicit errors on missing/empty/unknown/duplicate IDs, conflicting splits, or cross-partition source/group overlap). Retrieval baselines (`BM25`, `LSA`) index exclusively the training partition, and router training/early-stopping is strictly isolated from the test partition.
+Verified audit statistics (from `datasets/split_audit.json`): **4,972** samples, **3,431** origins, **1,754** connected groups, **25,506** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` strictly reads `datasets/splits.csv` across all training, inference, retrieval, routing, and evaluation entrypoints (no random re-splitting or missing-ID fallback; explicit errors on missing/empty/unknown/duplicate IDs, conflicting splits, or cross-partition source/group overlap). Retrieval baselines (`BM25`, `LSA`) index exclusively the training partition, and router training/early-stopping is strictly isolated from the test partition.
 
 Verify all datasets and split invariants locally:
 
@@ -227,9 +234,11 @@ python scripts/evaluation/statistical_analysis.py \
 # 1. Prepare structured datasets and General partitions
 python scripts/preprocessing/build_general_dataset.py
 
-# 2. Download RevisionV4 trained adapters & cross64 router (and raw MS COCO images for Direct VLM)
+# 2. Download trained adapters & routers, plus raw visual assets if running Direct VLM
 python scripts/download_artifacts.py --group adapters-v4
-python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
+python scripts/preprocessing/prepare_design2code_images.py --output-dir data/raw/image/design2code_484
+python scripts/preprocessing/capture_webpage_screenshots.py unpack --output-dir data/raw/image/webpage_captures
+python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_500
 
 # 3. New MLP logit-fusion run using the downloaded adapters. This fits a new router.
 #    Keep --precision fp16 for the archived RevisionV4 adapters.
@@ -303,6 +312,6 @@ Raw spreadsheets from Zenodo are linked directly rather than duplicated in Git.
 ## 12. License and Data Availability
 
 - **Source code:** [Apache License 2.0](LICENSE).
-- **Datasets & third-party models:** Text requirement corpora (`datasets/text.zip`), MS COCO 2017 images (`datasets/image/manifest.csv`), PlantUML / Roboflow structural references, and pretrained base models (`Qwen3-8B`, `Qwen3-VL-8B-Instruct`, `roberta-large`) remain subject to their respective upstream licenses and terms of use.
+- **Datasets & third-party models:** Text requirement corpora (`datasets/text.zip`), Design2Code UI screenshots (`SALT-NLP/Design2Code-hf`), MS COCO 2017 images (`datasets/image/manifest.csv`), PlantUML / Roboflow structural references, and pretrained base models (`Qwen3-8B`, `Qwen3-VL-8B-Instruct`, `Salesforce/blip2-opt-2.7b`, `roberta-large`) remain subject to their respective upstream licenses and terms of use.
 - **Citation:** See [CITATION.cff](CITATION.cff).
 - **Documentation index:** See [docs/README.md](docs/README.md), [docs/reproducibility.md](docs/reproducibility.md), [docs/data-and-artifacts.md](docs/data-and-artifacts.md), [docs/prompts.md](docs/prompts.md), and [docs/human-evaluation.md](docs/human-evaluation.md).

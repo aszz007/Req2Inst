@@ -121,7 +121,9 @@ CRITICAL RULES:
             >>> prompt = ImageInstructionTemplate.build_prompt(desc)
         """
         # 处理输入格式
+        parsed_obj = None
         if isinstance(image_description, dict):
+            parsed_obj = image_description
             # 过滤元数据字段（confidence、recognition_status、processing_time等）
             filtered_data = {
                 k: v for k, v in image_description.items()
@@ -133,6 +135,7 @@ CRITICAL RULES:
             # 尝试解析为JSON
             try:
                 parsed = json.loads(image_description)
+                parsed_obj = parsed if isinstance(parsed, dict) else None
                 # 过滤元数据字段
                 filtered_data = {
                     k: v for k, v in parsed.items()
@@ -153,6 +156,12 @@ CRITICAL RULES:
                 }, ensure_ascii=False, separators=(',', ':'))
         else:
             raise TypeError("image_description必须是str或dict类型")
+
+        # 若为 UI 设计截图结构化 JSON（包含 page_modules / ui_components），自动分派至 UI 截图模板
+        if isinstance(parsed_obj, dict):
+            details_obj = parsed_obj.get('details')
+            if isinstance(details_obj, dict) and ('page_modules' in details_obj or 'ui_components' in details_obj):
+                return ImageInstructionTemplate.build_ui_prompt(parsed_obj)
 
         # 构建用户消息
         user_message = f"""Image analysis structured data (JSON format):
@@ -214,7 +223,6 @@ CRITICAL RULES:
         return data.get('description', str(data))
 
     @staticmethod
-    @staticmethod
     def build_ui_prompt(ui_description: Union[str, dict]) -> str:
         """构建 Design2Code UI 设计截图结构化 JSON → 前端开发众包指令的完整 Qwen 对话 Prompt。"""
         if isinstance(ui_description, dict):
@@ -222,11 +230,19 @@ CRITICAL RULES:
                 k: v for k, v in ui_description.items()
                 if k in ['description', 'details']
             }
-            content_str = json.dumps(filtered, ensure_ascii=False, indent=2)
+            content_str = json.dumps(filtered, ensure_ascii=False, separators=(',', ':'))
         else:
-            content_str = str(ui_description)
+            try:
+                parsed = json.loads(str(ui_description))
+                filtered = {
+                    k: v for k, v in parsed.items()
+                    if k in ['description', 'details']
+                }
+                content_str = json.dumps(filtered, ensure_ascii=False, separators=(',', ':'))
+            except (json.JSONDecodeError, TypeError, AttributeError):
+                content_str = str(ui_description)
         user_content = (
-            f"UI Design Description:\n{content_str}\n\n"
+            f"UI design structured data (JSON format):\n```json\n{content_str}\n```\n\n"
             f"{ImageInstructionTemplate.UI_SCREENSHOT_FORMAT_INSTRUCTIONS}"
         )
         return (

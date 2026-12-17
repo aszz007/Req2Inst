@@ -364,13 +364,13 @@ def main():
     # 请根据实际情况修改以下路径
 
     # 图片文件夹路径
-    IMAGE_FOLDER = r"data/raw/image/coco_1k"
+    IMAGE_FOLDER = r"data/raw/image/coco_500"
 
     # JSON识别结果文件（由图像识别脚本生成）
-    JSON_FILE = r"outputs/recognition_results/image/image_recognition_qwen3_20260215_210034.json"
+    JSON_FILE = r"outputs/recognition_results/image/image_recognition_results.json"
 
     # 输出CSV文件路径
-    OUTPUT_CSV = r"data/interim/image/image_interim_coco_1k.csv"
+    OUTPUT_CSV = r"data/interim/image/image_interim.csv"
 
     # 错误日志文件路径（可选）
     ERROR_LOG = r"data/interim/image/image_dataset_errors.json"
