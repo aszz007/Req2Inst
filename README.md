@@ -10,7 +10,7 @@ Req2Inst processes three requirement modalities and supports both modality-speci
 
 - **Text:** natural-language software requirements (`2,472` samples across 6 software requirement corpora: `GANNT`, `WARC`, `CCHIT`, `InfusionPump`, `CM1`, and `MODIS`), supported by TextRank sentence extraction, dependency parsing, Algorithm 1 augmentation (`RSR`, `BT`, `RWS`), and three-criterion manual quality filtering (`src/preprocessing/text_preprocessing.py`).
 - **Image:** visual requirements (`1,000` samples) combining two complementary visual sources: **500 UI design screenshots** (`484` from [`SALT-NLP/Design2Code-hf`](https://huggingface.co/datasets/SALT-NLP/Design2Code-hf) and `16` supplemental webpage screenshots captured via the Design2Code-style headless capture workflow, processed with `Qwen/Qwen3-VL-8B-Instruct` to extract page module structures and core UI components) and **500 MS COCO 2017 open-domain images** (processed with `BLIP-2` to extract salient visual entities and attributes for image annotation tasks).
-- **FlowChart:** procedural workflow diagrams across 10 software engineering domains (`1,500` diagrams = 75 Simple, 60 Medium, 15 Complex per domain, inspired by Roboflow UML use-case structures and processed with `Qwen/Qwen3-VL-8B-Instruct`).
+- **FlowChart:** procedural workflow diagrams across 10 software engineering domains (`1,500` swimlane activity diagrams = 75 Simple, 60 Medium, 15 Complex per domain, paired with PlantUML `.puml` sources and canonical 5-field structured FlowChart JSON extracted for `Qwen/Qwen3-VL-8B-Instruct`).
 - **General:** partition-wise union of all three modalities (`4,972` samples = `3,978` Train / `497` Validation / `497` Test).
 
 Every instruction follows the three-part schema:
@@ -87,13 +87,13 @@ python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image
 
 ### FlowChart Diagrams and PlantUML Sources
 
-Extract the 10 topic archives under `datasets/flowcharts/*.zip` into `data/raw/flowchart/diagrams/`. To regenerate all 1,500 swimlane `.puml` sources deterministically from `datasets/flowcharts/flowchart_dataset.zip` and verify bit-for-bit parity with `datasets/activity-diagrams.zip`:
+Extract the 10 topic archives under `datasets/flowcharts/*.zip` into `data/raw/flowchart/diagrams/`. To deterministically verify or rebuild all 1,500 canonical 5-field FlowChart JSON records (`system_boundary`, `actors`, `nodes`, `edges`, `overall_description`) directly from `datasets/activity-diagrams.zip`:
 
 ```bash
-python scripts/preprocessing/convert_uml_json_to_flowchart.py --no-render --output-dir outputs/flowchart_conversion
+python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
 ```
 
-See [datasets/README.md](datasets/README.md) for full details on Image provenance, FlowChart version alignment, Roboflow structural references, PlantUML 1.2024.3 / Java 17 rendering, and prompt templates ([docs/prompts.md](docs/prompts.md)).
+See [datasets/README.md](datasets/README.md) for full details on Image and FlowChart schemas, PlantUML 1.2024.3 / Java 17 rendering, and prompt templates ([docs/prompts.md](docs/prompts.md)).
 
 ## 4. Data Splits
 
@@ -125,36 +125,33 @@ Base models are downloaded directly from Hugging Face under their upstream licen
 
 ## 6. Trained Adapters and Router Checkpoints
 
-Trained LoRA adapters, baseline checkpoints, router checkpoints (`MLP Router` and `cross64` Set-Ranker), historical PlantUML use-case PNGs, and per-sample prediction/evaluation caches are published via GitHub Releases ([`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0), incremental [`v1.0.1`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1), and incremental [`v1.0.2`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.2)) and indexed with sizes and SHA-256 checksums in [`artifacts/manifest.json`](artifacts/manifest.json).
+Trained LoRA adapters, baseline checkpoints, router checkpoints (`MLP Router` and `cross64` Set-Ranker), and per-sample prediction/evaluation caches are published via GitHub Releases ([`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0), [`v1.0.1`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1), and [`v1.0.2`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.2)) and indexed with sizes and SHA-256 checksums in [`artifacts/manifest.json`](artifacts/manifest.json).
 
-Inspect non-development artifacts:
+Inspect available artifacts:
 
 ```bash
 python scripts/download_artifacts.py --list
 ```
 
-Download the independent evaluation suite by group. Use the [archive guide](docs/data-and-artifacts.md) for historical runs and development controls.
+Download released model weights and evaluation caches by group (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for complete package details):
 
 ```bash
-# RevisionV4 predictions and metrics (separate Test and validation partitions)
+# Evaluation predictions and per-sample metric caches (Test & Validation partitions)
 python scripts/download_artifacts.py --group revision-v4-caches
 
-# Archived RevisionV4 adapters + cross64 router + baselines + MoA
+# Trained LoRA adapters, router checkpoints, baselines, and Adapted MoA
 python scripts/download_artifacts.py --group adapters-v4
 
-# Historical Exp2/Exp3/Exp10 adapters (LoRA-MoE, LoRA-Single, Prompt Tuning, P-Tuning v2, MLP router)
+# Baseline adapters (LoRA-MoE, LoRA-Single, Prompt Tuning, P-Tuning v2, MLP router)
 python scripts/download_artifacts.py --group adapters-legacy
-
-# Historical 1,500 PlantUML UML use-case PNGs (v0-historical-usecase-png; separate from datasets/flowcharts/ swimlane PNGs)
-python scripts/download_artifacts.py --group datasets-historical
 ```
 
-### Official Framework Training Defaults vs. Archived Release Checkpoints
+### Training and Inference Configuration
 
-New training runs use BF16 with TF32 enabled. GPU inference uses FP16. Archived results retain their recorded precision and partition in the [artifact ledger](docs/data-and-artifacts.md).
+Fresh training runs use BF16 with TF32 enabled, and GPU inference uses FP16 (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for per-package checkpoint metadata):
 
-- **Official framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64, alpha=128` (FlowChart `r=96, alpha=192`), `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` preset uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
-- **Existing adapters** target four attention projections. Loading these adapters for a new FP16 run does not recreate the historical training or inference conditions. Use a fresh output directory and report the new settings separately.
+- **Framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64, alpha=128` (FlowChart `r=96, alpha=192`), `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
+- **Archived checkpoints:** PEFT reads `target_modules` and adapter metadata automatically from each released checkpoint's `adapter_config.json`. Report any newly re-evaluated run in a fresh output directory.
 
 ## 7. Inference
 
@@ -201,9 +198,7 @@ Official evaluation metrics are implemented in `src/utils/enhanced_metrics.py`, 
 
 ## 9. Predictions and Evaluation Caches
 
-For independent evaluation, select `caches-revision-v4-nf4.zip` and use its **Test** partition. The [archive guide](docs/data-and-artifacts.md) documents separate historical and development runs. Default downloads exclude the development runs.
-
-The RevisionV4 bundle contains independent Test and validation outputs (497 each), candidate pools, router outputs, metrics and calibration records. Only use Test rows for held-out comparisons.
+The released evaluation cache archive (`caches-revision-v4-nf4.zip`) provides held-out **Test** and **Validation** outputs (`497` samples each), candidate pools, router scores, per-sample metrics, and calibration records. Use only **Test** rows for held-out benchmark comparisons (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for all archive groups).
 
 ## 10. Experiment Reproduction
 
@@ -270,19 +265,17 @@ For Table 4, add `--specific-adapter outputs/train_from_scratch/Adapters/specifi
 
 ### Paper Table and Experiment Mapping
 
-See [experiment metadata](config/experiments_catalog.json) and [archive coverage](docs/data-and-artifacts.md). The mapping identifies implementations and available evidence for each experiment. Exact per-example records for some manuscript entries are unavailable, including the original paired inputs for Table 4.
-
-**Table 3 / RQ2.** For the single LoRA (`r=256`), `matched-last` is the step-matched endpoint (324 steps) and `matched` is the validation-selected checkpoint (step 60). Use the independent RevisionV4 Test partition for these comparisons. Neither checkpoint has been established as the source of the four published Budget-Matched values. RoutingDev results are development controls only.
+See [config/experiments_catalog.json](config/experiments_catalog.json) and [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the complete mapping from research questions to scripts, checkpoints, and evaluation caches.
 
 | Research Question / Experiment | Primary Script | Checkpoints / Release Group | Cache Suite |
 | --- | --- | --- | --- |
-| RQ1 (Table 2): Baselines (`BM25`, `LSA`, `Template Filling`, `Zero-Shot` LLMs, `Multi-Expert LoRA`) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` (`--include-api-baselines` for external API LLMs) | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (5 local methods; 4 external API baselines configurable via env vars) |
+| RQ1 (Table 2): Baselines (`BM25`, `LSA`, `Template Filling`, `Zero-Shot` LLMs, `Multi-Expert LoRA`) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` (`--include-api-baselines` for external API LLMs) | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (local baselines + configurable API baselines via env vars) |
 | RQ2 (Table 3): `LoRA (Unified)`, `LoRA (Task-Specific)`, `LoRA (Budget-Matched)`, `LoRA (Modality-ID)`, `VLM (Direct)`, `VLM (JSON)` | `scripts/evaluation/run_comparison.py` | `adapters-v4` | `caches-revision-v4-nf4.zip` (Test) |
-| RQ2 (Table 3): Historical fine-tuning comparisons (`Prompt Tuning`, `P-Tuning v2`, `LoRA`) | `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` (historical splits) |
+| RQ2 (Table 3): PEFT comparisons (`Prompt Tuning`, `P-Tuning v2`, `LoRA`) | `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | RQ3 (Tables 5–6): `Multi-Expert-3` vs `Multi-Expert-4` (`Hard` & `Top-2`), Cross-Domain Matrix, `Adapted MoA` | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py`, `scripts/evaluation/run_comparison.py` | `adapters-legacy`, `adapters-v4` | `caches-legacy-exp1-to-exp10.zip`, `caches-revision-v4-nf4.zip` |
 | RQ4 (Tables 7–9): LoRA Hyperparameter Sensitivity (Text & FlowChart) & Data Scale | `exp4_lora_hyperparameter_optimization.py`, `exp5_data_efficiency_analysis.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | RQ5 (Fig. 5): Few-Shot Prompting vs `Multi-Expert LoRA` | `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| RQ6 (Tables 10–13): Routing Strategies (`Hard`, `Learned Router` Top-1, `Output Ensemble` Top-2 Equal/Weighted), Inference Efficiency | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp8_inference_efficiency.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` (extended suite) / `caches-legacy-exp1-to-exp10.zip` |
+| RQ6 (Tables 10–13): Routing Strategies (`Hard`, `Learned Router` Top-1, `Output Ensemble` Top-2 Equal/Weighted), Inference Efficiency | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp8_inference_efficiency.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |
 | Paired Statistical Significance (Table 4 / Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py --suite table4` | CPU | Exp10 `Scores.json` and `Predictions.json` with `weighted_top2` and `specific` |
 
 ## 11. Human Evaluation

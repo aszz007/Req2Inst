@@ -119,14 +119,24 @@ def surface(rows, columns, tokenizer, lengths):
         domain, raw = row["domain"], row["input"]
         raw_tokens = tokenize(raw)
         static.append(roles(domain, len(re.findall(r"\w+", raw)), 0)[:, :5])
-        if domain == "uml":
+        if domain in ("uml", "flowchart"):
             graph = json.loads(raw)
-            use_cases = tokenize(" ".join(x["name"] for x in graph["use_cases"]))
-            entities = tokenize(
-                " ".join(x["name"] for x in graph["actors"])
-                + " "
-                + " ".join(x["name"] for x in graph["use_cases"])
-            )
+            if "use_cases" in graph:
+                action_names = [x["name"] for x in graph["use_cases"]]
+            else:
+                action_names = list(
+                    dict.fromkeys(
+                        n["label"]
+                        for n in graph.get("nodes", [])
+                        if isinstance(n, dict) and n.get("type") == "action" and n.get("label")
+                    )
+                )
+            actor_names = [
+                x["name"] if isinstance(x, dict) else str(x)
+                for x in graph.get("actors", [])
+            ]
+            use_cases = tokenize(" ".join(action_names))
+            entities = tokenize(" ".join(actor_names) + " " + " ".join(action_names))
         elif domain == "image":
             graph = json.loads(raw)
             detail = value_strings(graph.get("details", graph))

@@ -1,6 +1,6 @@
 # Reproducibility Guide
 
-Use archived predictions for offline verification. Fresh runs use BF16 training with TF32 enabled and FP16 inference. See the [release ledger](data-and-artifacts.md) for the original quantization, adapter targets, cohorts and coverage limits.
+Use archived predictions for offline verification. Fresh runs use BF16 training with TF32 enabled and FP16 inference. See [data-and-artifacts.md](data-and-artifacts.md) for package metadata and evaluation scopes.
 
 ## 1. Environment Setup
 
@@ -16,27 +16,30 @@ python -m pip install -r requirements.txt
 
 ## 2. Tier A — Offline Verification from Released Caches (CPU, < 2 minutes)
 
-This path evaluates the RevisionV4 Test partition. Validation and RoutingDev have separate roles. See [archived cohorts](data-and-artifacts.md) for development diagnostics and historical data.
+This path verifies the held-out Test partition (`n=497`) offline without GPU hardware (see [data-and-artifacts.md](data-and-artifacts.md) for additional archive suites).
 
 ```bash
 # Verify dataset sizes (2,472 Text / 1,000 Image / 1,500 FlowChart / 4,972 General) and zero leakage
 python scripts/evaluation/verify_splits.py
 
-# Fetch the RevisionV4 archive only
+# Verify FlowChart JSON <-> PlantUML 1:1 structural parity
+python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
+
+# Fetch the primary held-out evaluation cache archive
 python scripts/download_artifacts.py --group revision-v4-caches
 
-# Recompute archived RevisionV4 independent test set (n=497) verifying raw predictions
+# Recompute held-out test metrics (n=497) verifying raw predictions
 python scripts/evaluation/recompute_from_caches.py \
   --suite revision_v4 \
   --cache-dir outputs/artifacts/revision_v4_nf4 \
   --verify-predictions \
-  --output-json outputs/recomputed_revision_v4.json
+  --output-json outputs/recomputed_test.json
 
 # Run paired bootstrap CI, paired t-test, cluster-robust t-test, and Holm correction
 python scripts/evaluation/statistical_analysis.py \
   --suite revision_v4 \
   --cache-dir outputs/artifacts/revision_v4_nf4 \
-  --output-json outputs/stats_revision_v4.json
+  --output-json outputs/stats_test.json
 ```
 
 ## 3. Tier B — Full Inference from Released Adapters & Routers (GPU)

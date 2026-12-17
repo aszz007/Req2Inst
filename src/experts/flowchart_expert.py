@@ -37,8 +37,8 @@ def _build_prompt_for_domain(input_data):
 
     检测规则（按优先级）：
       - json解析失败的字符串 → text → TextInstructionTemplate
-      - JSON含 actors + use_cases → flowchart → FlowChartInstructionTemplate
-      - JSON含 description + details(objects或scene) → image → ImageInstructionTemplate
+      - JSON含 nodes + edges（FlowChart）→ flowchart → FlowChartInstructionTemplate
+      - JSON含 description + details(objects/scene/page_modules/ui_components) → image → ImageInstructionTemplate
       - 其他JSON → text → TextInstructionTemplate
 
     正常领域推理场景（flowchart专家收到FlowChart JSON）同样会路由到FlowChartInstructionTemplate，
@@ -63,7 +63,9 @@ def _build_prompt_for_domain(input_data):
         if ('actors' in data and 'use_cases' in data) or ('nodes' in data and 'edges' in data):
             return FlowChartInstructionTemplate.build_prompt(input_data), 'flowchart'
         details = data.get('details', {})
-        if 'description' in data and ('objects' in details or 'scene' in details):
+        if 'description' in data and isinstance(details, dict) and (
+            'objects' in details or 'scene' in details or 'page_modules' in details or 'ui_components' in details
+        ):
             return ImageInstructionTemplate.build_prompt(input_data), 'image'
 
     return TextInstructionTemplate.build_prompt(text_fallback), 'text'
@@ -120,7 +122,7 @@ class FlowChartExpert(BaseExpert):
 
         Args:
             input_data: FlowChart数据,支持:
-                - dict: 包含actors, use_cases, relationships字段的字典
+                - dict: 包含system_boundary, actors, nodes, edges, overall_description字段的字典
                 - str: JSON字符串
             sample_index: 样本索引（用于控制日志输出）
 
@@ -166,7 +168,7 @@ class FlowChartExpert(BaseExpert):
                 if show_debug:
                     elements = FlowChartInstructionTemplate.extract_key_elements(flowchart_data)
                     logger.debug(
-                        f"生成指令 - Actors: {elements['actors']}, Use Cases: {len(elements['use_cases'])}个"
+                        f"生成指令 - Actors: {elements['actors']}, Actions: {len(elements['actions'])}个, Nodes: {len(elements['nodes'])}个"
                     )
             else:
                 # 跨域评估场景：输入非FlowChart数据，使用与输入类型匹配的模板

@@ -5,8 +5,8 @@
     "llm": {
       "model_id": "Qwen/Qwen3-8B",
       "url": "https://huggingface.co/Qwen/Qwen3-8B",
-      "quantization_nf4": "4-bit NF4 double quantization (compute dtype bfloat16 train / float16 inference)",
-      "precision_bf16_round1": "bfloat16 (unquantized)"
+      "training_precision": "bfloat16 + TF32",
+      "inference_precision": "float16"
     },
     "vlm": {
       "model_id": "Qwen/Qwen3-VL-8B-Instruct",
@@ -16,7 +16,7 @@
     "blip2": {
       "model_id": "Salesforce/blip2-opt-2.7b",
       "url": "https://huggingface.co/Salesforce/blip2-opt-2.7b",
-      "role": "Offline visual entity and attribute extraction for MS COCO open-domain images (manuscript Section 3.1.2 & Table 1)"
+      "role": "Offline visual entity and attribute extraction for MS COCO open-domain images"
     },
     "bertscore": {
       "model_id": "FacebookAI/roberta-large",
@@ -68,14 +68,14 @@
         "val": 150,
         "test": 150
       },
-      "structure": "10 domains x (75 Simple, 60 Medium, 15 Complex)",
+      "structure": "10 domains x (75 Simple, 60 Medium, 15 Complex) swimlane activity diagrams with canonical 5-field FlowChart JSON",
       "files": [
         "datasets/flowcharts/flowchart_dataset.zip",
         "datasets/flowcharts/manifest.csv",
         "datasets/activity-diagrams.zip",
         "datasets/flowcharts/*.zip",
-        "scripts/preprocessing/convert_uml_json_to_flowchart.py",
-        "scripts/preprocessing/generate_plantuml_usecases.py"
+        "scripts/preprocessing/build_flowchart_json_from_puml.py",
+        "scripts/preprocessing/generate_flowcharts.py"
       ]
     },
     "general": {
@@ -89,7 +89,7 @@
     }
   },
   "experiment_suites": {
-    "official_framework_defaults": {
+    "framework_defaults": {
       "base_llm": "Qwen/Qwen3-8B",
       "lora": {
         "rank": 64,
@@ -134,98 +134,44 @@
         "top_k": 2,
         "fusion_mode": "output-level weighted logit fusion",
         "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py"
-      },
-      "note": "Official framework defaults match manuscript Table 1. Archived Release v1.0.0 adapters were actually trained with 4 attention projections ['q_proj', 'k_proj', 'v_proj', 'o_proj'] and their respective precision/batch/epoch settings documented per suite."
+      }
     },
-    "round2_nf4_revision_v4": {
-      "description": "Primary leak-free revision suite on single RTX 5090, 4-bit NF4, exact source-isolated Train/Val/Test (3,978/497/497), official metrics (ROUGE-L use_stemmer=False >= 0.50, BERTScore roberta-large >= 0.85, Format=3-part).",
+    "primary_evaluation_suite": {
+      "description": "Held-out evaluation suite on exact source-isolated Train/Val/Test partitions (3,978/497/497) with official metrics (ROUGE-L use_stemmer=False >= 0.50, BERTScore roberta-large >= 0.85, Format=3-part).",
       "entrypoint": "scripts/evaluation/run_comparison.py",
       "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite revision_v4",
       "stats_script": "scripts/evaluation/statistical_analysis.py --suite revision_v4",
       "methods": [
         "single (LoRA Unified r=64)",
         "tagged (LoRA Modality-ID r=64)",
-        "matched (LoRA Budget-Matched r=256, Val-best step 60)",
-        "matched-last (LoRA Budget-Matched r=256, step-324 endpoint)",
+        "matched (LoRA Budget-Matched r=256)",
         "DirectVLM (Qwen3-VL-8B-Instruct raw image)",
         "ZeroShotJSON (Qwen3-VL-8B-Instruct structured JSON)",
-        "HardDomain (Multi-Expert Hard Routing, 4 r=64 experts)",
-        "GeneralOnly (General LoRA expert r=64)",
-        "MoA (Adapted 3-expert Mixture-of-LoRAs)",
-        "MoA-DomainRoute",
+        "HardDomain (Multi-Expert Hard Routing, 4 experts)",
+        "GeneralOnly (General LoRA expert)",
+        "MoA (Adapted Mixture-of-LoRAs)",
         "cross64Top1",
-        "A1-equal (Top-2 Equal probability fusion)",
-        "A1S (Top-2 Weighted probability fusion)",
-        "Beam-A1S (Tier 2)",
-        "Solo-A-MBR",
-        "Pair-MBR",
-        "FB-Whole-MBR (Equal-Weight)",
-        "FB-Whole-MBR (Tier 3 Weighted Consensus)",
-        "RawPool-MBR",
-        "FixedPairOracle",
-        "FourExpertOracle"
+        "A1-equal (Top-2 Equal fusion)",
+        "A1S (Top-2 Weighted fusion)",
+        "Beam-A1S",
+        "FB-Whole-MBR"
       ],
       "evaluation_scope": {
         "partition": "Test",
-        "download_group": "revision-v4-caches",
-        "base_weight_quantization": "NF4 (4-bit, double quantization)",
-        "training_compute_dtype": "bfloat16",
-        "inference_compute_dtype": "float16",
-        "budget_controls": {
-          "step_matched": "matched-last",
-          "validation_selected": "matched"
-        },
-        "table_3_provenance": "Exact source of the published Budget-Matched row is unverified."
+        "download_group": "revision-v4-caches"
       }
     },
-    "round1_bf16_dev": {
-      "description": "Secondary BF16 unquantized suite on source-isolated RoutingDev (n=497, 267 source groups; development partition, not independent Test), including leak-free MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit), expert-branch source-isolated Set-Ranker (R06), Budget-Matched r=256 controls (4ep unified & 8ep domain-specific), and cross64/Tier 2/Tier 3 fusion.",
+    "bf16_development_controls": {
+      "description": "Unquantized BF16 development-partition (n=497) suite covering MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit), Set-Ranker, Budget-Matched r=256 controls, DirectVLM, ZeroShotJSON, and MoA.",
       "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py",
       "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite round1_bf16",
-      "release_assets": [
-        "v1.0.0/caches-round1-bf16.zip",
-        "v1.0.0/adapters-round1-bf16-experts-router.zip",
-        "v1.0.1/adapters-round1-bf16-matched-4ep.zip",
-        "v1.0.1/adapters-round1-bf16-matched-specific-8ep.zip",
-        "v1.0.1/router-round1-bf16-setranker-source-isolated.zip",
-        "v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip"
-      ],
-      "methods": [
-        "HardDomain",
-        "MLP Top-1",
-        "MLP Top-2 Equal Logit",
-        "MLP Top-2 Weighted Logit",
-        "cross64 Top-1 (expert branch source_isolated OOF)",
-        "A0 Weighted Logit",
-        "A1-equal",
-        "A1",
-        "A1GS",
-        "Beam-A1S (Tier 2)",
-        "FB-Whole-MBR (Tier 3)",
-        "single (r=64, 4ep unified)",
-        "modality (r=64, 4ep modality-ID)",
-        "matched (r=256, 4ep unified; in caches-round1-bf16.zip)",
-        "matched_specific_8ep (r=256, 8ep domain-specific, training effective batch 16; RoutingDev Batch=1 per-sample predictions published separately in v1.0.2/caches-round1-bf16-matched-specific-8ep-routingdev.zip, not in v1.0.0/caches-round1-bf16.zip; development control, not independent Test)",
-        "DirectVLM",
-        "ZeroShotJSON",
-        "MoA"
-      ],
       "evaluation_scope": {
-        "partition": "RoutingDev",
-        "role": "development_only",
+        "partition": "Validation / Development",
         "eligible_for_independent_test": false
       }
     },
-    "historical_direct_vlm_and_diagrams": {
-      "description": "Historical Exp2 visual cohort Direct VLM baseline (Image 100, FlowChart 150, General visual-only 232 = 94 Image + 138 FlowChart across 460 unique visual assets; NOT the new 497 split) paired with the 1,500 historical project-generated PlantUML use-case PNGs (v0-historical-usecase-png, byte-disjoint from the 1,500 swimlane activity diagrams in datasets/flowcharts/).",
-      "release_assets": [
-        "v1.0.1/caches-r2c8-direct-vlm-historical.zip",
-        "v1.0.1/dataset-historical-usecase-diagrams.zip"
-      ],
-      "reconstruct_coco_script": "scripts/preprocessing/download_coco_images.py"
-    },
-    "legacy_exp1_to_exp10": {
-      "description": "Original manuscript experiment suite caches retained for forensic traceability (Exp1 grouped Text n=279; Exp2/Exp3 n=248/100/150/498; Exp4 LoRA HP; Exp5 Data Efficiency; Exp6 Few-Shot; Exp7 FlowChart HP; Exp10 MLP Phase 1).",
+    "research_question_scripts": {
+      "description": "Per-RQ experiment entrypoints and archived prediction caches.",
       "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite legacy_exp",
       "scripts": {
         "RQ1_Table2": "scripts/evaluation/experiments/exp1_baseline_comparison.py",

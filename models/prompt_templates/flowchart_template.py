@@ -1,7 +1,7 @@
 """
 FlowChart业务逻辑指令生成Prompt模板
-功能：将FlowChart JSON转换为业务逻辑实现指令
-输入：FlowChart JSON（包含actors, use_cases, relationships等）
+功能：将泳道式FlowChart结构化JSON转换为业务逻辑实现指令
+输入：FlowChart JSON（包含system_boundary, actors, nodes, edges, overall_description）
 输出：三段式业务逻辑实现指令（Definition / Emphasis & Caution / Things to Avoid）
 """
 
@@ -49,26 +49,26 @@ Example:
     SYSTEM_PROMPT = """You are a software architecture and crowdsourcing task design expert. Based on the input FlowChart structured data (JSON format), write an English task instruction for crowdsourcing workers.
 
 Core Principles:
-1. Data-Driven: Actor names and Use Case names in the instruction must strictly reference the original names from JSON source data. Do not omit, abbreviate, or rewrite.
-2. Logic Priority, Visuals Secondary: Completely ignore visual layout information like position (e.g., top_left) in input data. Focus on parsing business logic in relationships.
-3. Relationship Semantics Translation:
-   - include -> Translate to "Mandatory step" or "Required prerequisite"
-   - extend -> Translate to "Conditional flow" or "Optional"
-   - association -> Translate to "Interaction" or "Access"
+1. Data-Driven: Actor names, action labels, and decision conditions in the instruction must strictly reference the original names from the FlowChart JSON. Do not omit, abbreviate, or rewrite.
+2. Logic Priority, Visuals Secondary: Focus on workflow order, role handoffs, mandatory steps, and conditional branches defined by nodes and edges rather than visual diagram styling.
+3. Workflow Semantics Translation:
+   - kind="required" -> Translate to "Mandatory step" or "Required prerequisite"
+   - kind="optional" / decision branches (yes/no) -> Translate to "Conditional flow" or "Optional"
+   - sequence / handoff edges -> Translate to ordered execution and cross-role collaboration
 4. Structured Format: Strictly follow the three-part format defined below."""
 
     # 格式要求说明
     FORMAT_INSTRUCTIONS = """Output Format Requirements:
 
-Definition: Use a clear imperative sentence to describe the core system objective. Must start with "In this task,".
-Emphasis & Caution: Highlight mandatory flows (include) and conditional extension flows (extend). Use "-" if none.
-Things to Avoid: List prohibited operations (e.g., focusing on node positions, implementing UI styles). Use "-" if nothing specific.
+Definition: Use a clear imperative sentence to describe the core workflow objective, participating roles, and primary steps. Must start with "In this task,".
+Emphasis & Caution: Highlight mandatory steps (required), cross-actor handoffs, and conditional branches (optional/decision). Use "-" if none.
+Things to Avoid: List prohibited operations (e.g., skipping required steps, inventing links for unlinked roles, or implementing visual diagram styling). Use "-" if nothing specific.
 
 CRITICAL RULES:
 - Each section must be on a separate line
 - Each line must start with the section label (Definition: / Emphasis & Caution: / Things to Avoid:)
-- Definition must start with "In this task," and explicitly list actors and use cases from JSON data
-- Translate relationship types (include/extend/association) to business logic terms
+- Definition must start with "In this task," and explicitly reference participating actors and key actions from the FlowChart JSON
+- Preserve sequential order, required prerequisites, and optional branch conditions
 - Keep all sections concise
 - Output ONLY these three lines, nothing else"""
 
@@ -189,7 +189,9 @@ CRITICAL RULES:
             for actor in data.get('actors', [])
         ]
 
-        # 提取use_cases（仅名称和描述，忽略position）
+        # 提取动作节点与关联关系（优先使用FlowChart nodes/edges，兼容历史字段）
+        nodes = data.get('nodes', [])
+        edges = data.get('edges', [])
         use_cases = []
         for uc in data.get('use_cases', []):
             if isinstance(uc, dict):
@@ -200,7 +202,19 @@ CRITICAL RULES:
             else:
                 use_cases.append({'name': str(uc), 'description': ''})
 
-        # 按类型分类relationships
+        if not use_cases and isinstance(nodes, list):
+            seen_actions = set()
+            for node in nodes:
+                if isinstance(node, dict) and node.get('type') == 'action' and not node.get('is_ref'):
+                    lbl = node.get('label', '')
+                    if lbl and lbl not in seen_actions:
+                        seen_actions.add(lbl)
+                        use_cases.append({
+                            'name': lbl,
+                            'description': f"{node.get('actor', '')} performs {lbl}".strip()
+                        })
+
+        # 按类型分类relationships / 节点流转语义
         relationships = data.get('relationships', [])
         include_relations = []
         extend_relations = []
@@ -222,16 +236,33 @@ CRITICAL RULES:
                 elif 'association' in rel_type:
                     associations.append(relation_info)
 
+        if not associations and isinstance(nodes, list):
+            for node in nodes:
+                if not isinstance(node, dict) or node.get('type') != 'action' or node.get('is_ref'):
+                    continue
+                actor_name = node.get('actor', '')
+                lbl = node.get('label', '')
+                kind = node.get('kind', 'primary')
+                if actor_name and actor_name != 'System (Auxiliary)' and kind != 'auxiliary':
+                    for participant in [actor_name, *node.get('co_actors', [])]:
+                        if participant and participant != 'System (Auxiliary)':
+                            associations.append({
+                                'from': participant,
+                                'to': lbl,
+                                'description': f"{participant} performs {lbl}."
+                            })
+
         return {
             'actors': actors,
+            'actions': [u['name'] for u in use_cases],
             'use_cases': use_cases,
             'include_relations': include_relations,
             'extend_relations': extend_relations,
             'associations': associations,
             'relationships': relationships,
             'system_boundary': data.get('system_boundary', data.get('title', '')),
-            'nodes': data.get('nodes', []),
-            'edges': data.get('edges', []),
+            'nodes': nodes,
+            'edges': edges,
             'overall_description': data.get('overall_description', '')
         }
 

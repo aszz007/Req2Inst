@@ -66,19 +66,25 @@ Example MS COCO image annotation JSON input schema:
 
 ## FlowChart (`flowcharts/` & `activity-diagrams.zip`)
 
-The FlowChart modality covers **10** software domains (`authentication`, `booking_system`, `content_management`, `customer_service`, `data_analysis`, `ecommerce`, `file_management`, `notification_system`, `permission_management`, `social_interaction`), with **150** diagrams per domain (**75** Simple, **60** Medium, **15** Complex = **1,500** total):
+The FlowChart modality covers **10** software domains (`authentication`, `booking_system`, `content_management`, `customer_service`, `data_analysis`, `ecommerce`, `file_management`, `notification_system`, `permission_management`, `social_interaction`), with **150** swimlane activity diagrams per domain (**75** Simple, **60** Medium, **15** Complex = **1,500** total; `1,200` Train / `150` Validation / `150` Test):
 
-- [`flowcharts/flowchart_dataset.zip`](flowcharts/flowchart_dataset.zip): contains `flowchart_dataset.csv` (`1,500` rows, columns `Header`, `Description` structured JSON, `Instruction` reference instruction) used in model training and evaluation.
-- [`flowcharts/*.zip`](flowcharts/): 10 per-topic ZIP archives containing all **1,500** rendered swimlane activity-diagram PNGs. Extract into `data/raw/flowchart/diagrams/`.
-- [`activity-diagrams.zip`](activity-diagrams.zip): all **1,500** PlantUML `.puml` source files corresponding 1:1 to the PNGs.
+- [`flowcharts/flowchart_dataset.zip`](flowcharts/flowchart_dataset.zip): contains `flowchart_dataset.csv` (`1,500` rows, columns `Header`, `Description` canonical 5-field FlowChart JSON, `Instruction` three-part reference instruction).
+- [`flowcharts/*.zip`](flowcharts/): 10 per-topic ZIP archives containing all **1,500** rendered swimlane FlowChart PNGs. Extract into `data/raw/flowchart/diagrams/`.
+- [`activity-diagrams.zip`](activity-diagrams.zip): all **1,500** PlantUML `.puml` source files corresponding 1:1 to the PNGs and JSON entries.
 - [`flowcharts/manifest.csv`](flowcharts/manifest.csv): maps each `row_id` (`flowchart:<stem>`) to its `topic`, `complexity`, `split`, PNG path, `.puml` path, and exact SHA-256 digests.
 
-### Provenance, Conversion Script, and Version Boundary
+### Schema, Verification, and Rendering
 
-1. **Structural references & historical generation:** Domain actor/use-case/relationship pools were constructed with reference to public Roboflow UML Use Case diagram corpora (`v1i` / `v8i`) and generated via [`scripts/preprocessing/generate_plantuml_usecases.py`](../scripts/preprocessing/generate_plantuml_usecases.py) (seed `42`, 10 domain pools, duplicate edges collapsed).
-2. **Swimlane FlowChart conversion:** The 1,500 swimlane `.puml` files in `activity-diagrams.zip` and PNGs in `flowcharts/*.zip` are deterministically converted from the structured JSON rows (`flowchart_dataset.zip`) using [`scripts/preprocessing/convert_uml_json_to_flowchart.py`](../scripts/preprocessing/convert_uml_json_to_flowchart.py) (reproducing all 1,500 `.puml` SHA-256 hashes bit-for-bit via `--no-render`), and rendered with **PlantUML 1.2024.3** and **Java 17**:
+1. **Canonical 5-field FlowChart JSON schema:** Every record in `flowchart_dataset.csv` stores the exact structured graph parsed from its swimlane `.puml` source (matching `FlowChartInstructionTemplate.FLOWCHART_RECOGNITION_PROMPT`):
+   ```json
+   {"system_boundary":{"name":"Orders","is_present":true},"actors":[{"name":"Buyer","role_status":"active"}],"nodes":[{"id":"N0","type":"start","actor":"Buyer","label":"Start","kind":"primary","is_ref":false},{"id":"N1","type":"action","actor":"Buyer","label":"Order","kind":"primary","is_ref":false},{"id":"N2","type":"end","actor":"Buyer","label":"End","kind":"primary","is_ref":false}],"edges":[{"from":"N0","to":"N1","type":"sequence"},{"from":"N1","to":"N2","type":"sequence"}],"overall_description":"The buyer places an order."}
+   ```
+2. **Deterministic verification & rebuild from `.puml`:** Verify 1:1 structural parity between `datasets/activity-diagrams.zip` and `datasets/flowcharts/flowchart_dataset.zip` via:
+   ```bash
+   python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
+   ```
+3. **PlantUML rendering:** All 1,500 PNGs are rendered from `datasets/activity-diagrams.zip` using **PlantUML 1.2024.3** and **Java 17**:
    ```bash
    java -jar /path/to/plantuml-1.2024.3.jar -charset UTF-8 -tpng -Sdpi=140 "*/*.puml"
    ```
-3. **Version distinction:** The evaluated JSON inputs, reference instructions, Direct VLM images, and archived model metrics in `RevisionV4-NF4`, `Round1-BF16`, and `Legacy-Exp2` correspond to the historical use-case-derived structured JSONs (`flowchart_dataset.zip`) and the 1,500 historical PlantUML use-case PNGs archived separately in Release `v1.0.1` (`dataset-historical-usecase-diagrams.zip`, `v0-historical-usecase-png`; `0/1,500` byte-identical to `flowcharts/*.zip`, and `0/1,500` `.puml` sources retained because `generate_plantuml_usecases.py` deleted each `.puml` upon successful PNG render). The swimlane diagrams (`flowcharts/*.zip`) preserve each row's actors, use cases, and `include`/`extend`/`association` semantics in swimlane activity-diagram form; re-running VLM recognition on the swimlane PNGs produces `nodes`/`edges` JSON supported by `models/prompt_templates/flowchart_template.py`, and metrics from newly recognized swimlane PNGs should be reported separately from historical scores.
-4. **Standalone synthetic template generator:** [`scripts/preprocessing/generate_flowcharts.py`](../scripts/preprocessing/generate_flowcharts.py) is a standalone synthetic activity-diagram generator that produces a separate template-based dataset; it is not the converter that produced `datasets/flowcharts/*.zip`.
+4. **Standalone synthetic template generator:** [`scripts/preprocessing/generate_flowcharts.py`](../scripts/preprocessing/generate_flowcharts.py) provides a template-based swimlane FlowChart generator across all 10 software domains.

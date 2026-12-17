@@ -24,7 +24,7 @@ Used with GPT-5.3 to produce the reference instructions in the dataset CSVs. All
 | --- | --- | ---: | --- |
 | Text | [`scripts/preprocessing/build_final_dataset/text/generate_instructions.py`](../scripts/preprocessing/build_final_dataset/text/generate_instructions.py) | 10 | Batch-indexed prompt (`【需求1】` .. `【需求10】`) + separate `QUALITY_CHECK_PROMPT` + repair script [`regenerate_failed.py`](../scripts/preprocessing/build_final_dataset/text/regenerate_failed.py). |
 | Image | [`scripts/preprocessing/build_final_dataset/image/generate_instructions.py`](../scripts/preprocessing/build_final_dataset/image/generate_instructions.py) | 1 | Strips recognition metadata (`confidence`, `recognition_status`, `processing_time`), keeping only `description` and `details`; includes `IMAGE_ANNOTATION_EXAMPLE` few-shot pair and [`regenerate_failed.py`](../scripts/preprocessing/build_final_dataset/image/regenerate_failed.py). |
-| FlowChart | [`scripts/preprocessing/build_final_dataset/flowchart/generate_instructions_flowchart.py`](../scripts/preprocessing/build_final_dataset/flowchart/generate_instructions_flowchart.py) | 1 | Strips layout-only `position` attributes from `actors`; selects a domain-matched few-shot example from all 10 domains (`DOMAIN_EXAMPLES`); translates `include` / `extend` / `association` into mandatory / conditional / interaction semantics; paired with [`regenerate_failed_flowchart.py`](../scripts/preprocessing/build_final_dataset/flowchart/regenerate_failed_flowchart.py). |
+| FlowChart | [`scripts/preprocessing/build_final_dataset/flowchart/generate_instructions_flowchart.py`](../scripts/preprocessing/build_final_dataset/flowchart/generate_instructions_flowchart.py) | 1 | Uses canonical 5-field swimlane FlowChart JSON (`system_boundary`, `actors`, `nodes`, `edges`, `overall_description`); selects a domain-matched few-shot example from all 10 domains (`DOMAIN_EXAMPLES`); translates `required`/`optional` steps and `sequence`/`handoff`/`branch` transitions into workflow logic; paired with [`regenerate_failed_flowchart.py`](../scripts/preprocessing/build_final_dataset/flowchart/regenerate_failed_flowchart.py). |
 
 ## 3. Visual-to-JSON Recognition Prompts
 
@@ -40,7 +40,7 @@ Used for `Qwen3-8B` LoRA fine-tuning and inference (`<|im_start|>system` / `<|im
 
 - **Domain-specific templates:** [`text_template.py`](../models/prompt_templates/text_template.py), [`image_template.py`](../models/prompt_templates/image_template.py) (both MS COCO annotation and Design2Code UI screenshot templates), and [`flowchart_template.py`](../models/prompt_templates/flowchart_template.py) — used by `Multi-Expert LoRA`, `LoRA (Task-Specific)`, `LoRA (Budget-Matched)`, and `Adapted MoA`.
 - **Unified template:** [`general_template.py`](../models/prompt_templates/general_template.py) — used by `LoRA (Unified)`.
-- **Modality-ID template:** Unified template with an explicit modality header (`[TEXT]`, `[IMAGE]`, or `[UML]`) prepended to the user turn in [`src/experiments/prompts.py`](../src/experiments/prompts.py) — used by `LoRA (Modality-ID)`.
+- **Modality-ID template:** Unified template with an explicit modality header (`[TEXT]`, `[IMAGE]`, or `[FLOWCHART]`) prepended to the user turn in [`src/experiments/prompts.py`](../src/experiments/prompts.py) — used by `LoRA (Modality-ID)`.
 
 ## 5. Zero-Shot and Few-Shot Baseline Prompts
 

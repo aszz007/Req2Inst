@@ -349,7 +349,7 @@ def run_phase1(args):
                 # 计算单样本ROUGE-L（轻量级，不用BERTScore）
                 try:
                     from rouge_score import rouge_scorer
-                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=True)
+                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=False)
                     score = scorer.score(ref, pred)
                     rl = score['rougeL'].fmeasure
                 except Exception:
@@ -402,7 +402,7 @@ def run_phase1(args):
 
                 try:
                     from rouge_score import rouge_scorer
-                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=True)
+                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=False)
                     score = scorer.score(ref, pred)
                     rl = score['rougeL'].fmeasure
                 except Exception:
@@ -459,7 +459,7 @@ def run_phase1(args):
 
                 try:
                     from rouge_score import rouge_scorer
-                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=True)
+                    scorer = rouge_scorer.RougeScorer(['rougeL'], use_stemmer=False)
                     score = scorer.score(ref, pred)
                     rl = score['rougeL'].fmeasure
                 except Exception:

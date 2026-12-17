@@ -114,15 +114,21 @@ def verify_all(datasets_dir: Path) -> dict:
                     f"Webpage capture SHA-256 mismatch for {rec['filename']}"
                 )
 
-    # 5. Verify FlowChart dataset (1,500 rows, 10 topics x 75/60/15, PNG & PUML hashes)
+    # 5. Verify FlowChart dataset (1,500 rows, 10 topics x 75/60/15, canonical 5-field FlowChart JSON)
     fc_rows = {}
+    expected_fc_keys = ("system_boundary", "actors", "nodes", "edges", "overall_description")
     with zipfile.ZipFile(datasets_dir / "flowcharts" / "flowchart_dataset.zip") as zf:
         with zf.open("flowchart_dataset.csv") as handle:
             for rec in csv.DictReader(line.decode("utf-8-sig") for line in handle):
                 stem = rec["Header"].strip()
                 rid = f"flowchart:{stem}"
                 assert rid in by_row and by_row[rid]["domain"] == "flowchart"
-                fc_rows[rid] = (rec["Description"].strip(), rec["Instruction"].strip())
+                desc_str = rec["Description"].strip()
+                parsed_fc = json.loads(desc_str)
+                assert tuple(parsed_fc.keys()) == expected_fc_keys, (
+                    f"FlowChart row {rid} schema mismatch: {list(parsed_fc.keys())}"
+                )
+                fc_rows[rid] = (desc_str, rec["Instruction"].strip())
     assert len(fc_rows) == 1500, f"Expected 1500 flowchart rows, got {len(fc_rows)}"
 
     with (datasets_dir / "flowcharts" / "manifest.csv").open(encoding="utf-8-sig", newline="") as handle:

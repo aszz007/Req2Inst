@@ -345,7 +345,8 @@ def score_run(args):
     if predictions['fit_sha256'] != digest(fitted):
         raise ValueError('Predictions do not match the fit record')
     score = quality_scorer()
-    metrics = EnhancedMetrics(use_bertscore=False)
+    use_bertscore = bool(getattr(args, 'with_bertscore', False))
+    metrics = EnhancedMetrics(use_bertscore=use_bertscore, strict_bertscore=use_bertscore)
     ids = [row['id'] for row in rows]
     groups = defaultdict(list)
     domains = defaultdict(list)
@@ -362,13 +363,26 @@ def score_run(args):
         if [item['id'] for item in outputs] != ids:
             raise ValueError(f'Prediction IDs do not match for {name}')
         format_results = metrics.calculate_format_metrics([item['text'] for item in outputs])['detailed_results']
-        values = [{'id': item['id'], 'rougeL': score(refs[item['id']], item['text']),
-                   'format_pass': result['is_valid']} for item, result in zip(outputs, format_results, strict=True)]
+        bert_scores = (
+            metrics.calculate_bertscore([item['text'] for item in outputs], [refs[item['id']] for item in outputs]).get('f1_scores')
+            if use_bertscore
+            else None
+        )
+        values = [
+            {
+                'id': item['id'],
+                'rougeL': score(refs[item['id']], item['text']),
+                'format_pass': result['is_valid'],
+                **({'bertscore_f1': float(bert_scores[idx])} if bert_scores is not None else {}),
+            }
+            for idx, (item, result) in enumerate(zip(outputs, format_results, strict=True))
+        ]
         seconds = sum(item['batch_seconds'] / item['batch_size'] for item in outputs)
         per_method[name] = values
         summary[name] = {
             'mean_rougeL': sum(item['rougeL'] for item in values) / len(rows),
             'format_pass_rate': sum(item['format_pass'] for item in values) / len(rows),
+            **({'mean_bertscore_f1': sum(item['bertscore_f1'] for item in values) / len(rows)} if bert_scores is not None else {}),
             'empty': sum(not item['text'].strip() for item in outputs),
             'stops': dict(Counter(item['stop_reason'] for item in outputs)), 'generation_seconds': seconds,
             'active_expert_counts': dict(Counter(len(item['route']) for item in outputs)),
@@ -525,6 +539,8 @@ def main():
     parser.add_argument('--per-domain', type=positive_int, default=1)
     parser.add_argument('--epochs', type=positive_int, default=40)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--with-bertscore', action='store_true',
+                        help='Compute BERTScore F1 (roberta-large) alongside ROUGE-L and format checks during score stage')
     args = parser.parse_args()
     if args.specific_adapter and args.stage != 'predict':
         parser.error('--specific-adapter applies to predict only')

@@ -163,7 +163,9 @@ def messages(row, mode, image):
         return messages
     prompts_cfg = read(Path(__file__).with_name("visual_prompts.json"))
     prompt_key = row["domain"]
-    if prompt_key == "image" and (
+    if prompt_key == "uml" and "flowchart" in prompts_cfg:
+        prompt_key = "flowchart"
+    elif prompt_key == "image" and (
         row["row_id"].startswith("image:design2code_") or row["row_id"].startswith("image:webpage_")
     ) and "image_ui" in prompts_cfg:
         prompt_key = "image_ui"

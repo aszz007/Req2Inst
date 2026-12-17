@@ -363,7 +363,7 @@ def run_phase1(args):
             if cached and cached.get('total_samples', 0) > 15:
                 logger.info(f"  [缓存命中] {config_key}: {cached.get('total_samples', 0)} 条")
                 m = _metrics_from_samples(cached.get('samples', []),
-                                          use_bertscore=(config_key == 'A0'))
+                                          use_bertscore=not getattr(args, 'no_bertscore', False))
                 ablation_results[config_key] = {
                     'config': config,
                     'rougeL': _get_rougeL(m),
@@ -401,7 +401,7 @@ def run_phase1(args):
         )
 
         # 计算指标
-        m = _metrics_from_samples(samples, use_bertscore=False)
+        m = _metrics_from_samples(samples, use_bertscore=not getattr(args, 'no_bertscore', False))
         ablation_results[config_key] = {
             'config': config,
             'rougeL': _get_rougeL(m),

@@ -38,8 +38,8 @@ def _build_prompt_for_domain(input_data):
 
     检测规则（按优先级）：
       - json解析失败的字符串 → text → TextInstructionTemplate
-      - JSON含 actors + use_cases → flowchart → FlowChartInstructionTemplate
-      - JSON含 description + details(objects或scene) → image → ImageInstructionTemplate
+      - JSON含 nodes + edges（FlowChart）→ flowchart → FlowChartInstructionTemplate
+      - JSON含 description + details(objects/scene/page_modules/ui_components) → image → ImageInstructionTemplate
       - 其他JSON → text → TextInstructionTemplate
 
     正常领域推理场景（image专家收到图像JSON）同样会路由到ImageInstructionTemplate，
