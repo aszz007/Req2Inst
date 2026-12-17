@@ -3,7 +3,7 @@
 Experiment 2: Fine-Tuning Method Comparison
 
 Compare all 5 fine-tuning methods across 4 expert types:
-  Methods: lora_moe, lora_single, p_tuning, prompt_tuning, full_finetuning
+  Methods: lora_moe, lora_single, p_tuning, prompt_tuning
   Expert types: text, image, flowchart, general
 
 Output: outputs/evaluations/experiments/exp2_finetuning_methods/
@@ -40,7 +40,7 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp2_finetuning_methods'
 
-METHODS = ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning', 'full_finetuning']
+METHODS = ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning']
 EXPERT_TYPES = ['text', 'image', 'flowchart', 'general']
 
 # P-Tuning v2 and Prompt Tuning use soft prompt embeddings trained in FP16/BF16.
@@ -60,7 +60,6 @@ METHOD_CKPT_MAP = {
     'lora_single': lambda et: str(path_cfg.LORA_SINGLE_CKPT),
     'p_tuning': lambda et: str(path_cfg.PTUNING_CKPTS[et]),
     'prompt_tuning': lambda et: str(path_cfg.PROMPT_TUNING_CKPTS[et]),
-    'full_finetuning': lambda et: str(path_cfg.FULL_FINETUNING_CKPTS[et]),
 }
 
 EXPERT_CLASS_MAP = None  # Imported lazily to avoid loading torch at module level

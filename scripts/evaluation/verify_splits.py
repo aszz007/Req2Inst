@@ -33,6 +33,11 @@ def _digest(obj) -> str:
 
 
 def verify_all(datasets_dir: Path) -> dict:
+    if not __debug__:
+        raise RuntimeError("Dataset verification requires Python assertions")
+    from models.prompt_templates import (TextInstructionTemplate, ImageInstructionTemplate,
+                                         FlowChartInstructionTemplate, GeneralInstructionTemplate)
+    templates = dict(text=TextInstructionTemplate, image=ImageInstructionTemplate, flowchart=FlowChartInstructionTemplate)
     splits_csv = datasets_dir / "splits.csv"
     with splits_csv.open(encoding="utf-8-sig", newline="") as handle:
         split_rows = list(csv.DictReader(handle))
@@ -148,6 +153,7 @@ def verify_all(datasets_dir: Path) -> dict:
         isolation_memberships[("group", r["group_id"])].add(part)
         if r["domain"] == "text":
             raw_in = text_rows[rid][0]
+            isolation_memberships[("canonical-input", _digest(raw_in))].add(part)
             isolation_memberships[("normalized-input", _digest(_norm(raw_in)))].add(part)
         elif r["domain"] == "image":
             raw_in = image_rows[rid][0]
@@ -161,6 +167,25 @@ def verify_all(datasets_dir: Path) -> dict:
             isolation_memberships[("topic-complexity", f"{m.group(1)}:{m.group(2)}")].add(part)
             isolation_memberships[("normalized-input", _digest(_norm(raw_in)))].add(part)
             isolation_memberships[("canonical-input", _digest(json.loads(raw_in)))].add(part)
+
+        domain = r["domain"]
+        specific = templates[domain].build_prompt(raw_in)
+        general = GeneralInstructionTemplate.build_prompt(
+            json.loads(raw_in) if domain == "flowchart" else raw_in, force_type=domain)
+        for prompt in (specific, general):
+            isolation_memberships[("rendered-prompt", _digest(_norm(prompt)))].add(part)
+
+    with zipfile.ZipFile(datasets_dir / "activity-diagrams.zip") as zf:
+        sources = {Path(k).stem: k for k in zf.namelist() if k.endswith(".puml")}
+        assert len(sources) == 1500
+        assert {r["row_id"] for r in fc_manifest} == set(fc_rows)
+        for rec in fc_manifest:
+            rid = rec["row_id"]
+            assert rec["split"] == by_row[rid]["split"], rid
+            source = zf.read(sources[rid.split(":", 1)[1]])
+            assert hashlib.sha256(source).hexdigest() == rec["source_sha256"], rid
+            key = _digest(_norm(source.decode("utf-8-sig")))
+            isolation_memberships[("normalized-plantuml", key)].add(rec["split"])
 
     # Also check image asset sha256 & flowchart puml/png sha256 isolation
     for rec in img_manifest:

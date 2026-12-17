@@ -155,19 +155,6 @@ def solos(base, work, part, arm, rows):
     if all((folder / f"{i:04d}.json").exists() for i in range(len(rows))):
         return
     root = work / "Transactions" / arm / part
-    if arm == "matched-last":
-
-        def sha(n):
-            return signature(work / "Adapters" / n / "adapter_model.safetensors")
-
-        if sha("matched") == sha("matched-last"):
-            col = {}
-            for i, r in enumerate(rows):
-                rec = read(work / "matched" / part / f"{i:04d}.json")
-                assert rec["row_id"] == r["row_id"]
-                col[r["row_id"]] = rec["columns"]["matched"]
-            write_rows(folder, rows, {arm: col})
-            return
     names = EXPERTS if arm == "experts" else (arm,)
     lm = load(base, work / "Adapters", names)
     columns = {}

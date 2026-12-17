@@ -2,7 +2,7 @@
 """
 Run All Experiments
 
-Orchestrate all 11 experiments sequentially via subprocess, using the same
+Orchestrate all 9 experiments sequentially via subprocess, using the same
 conda environment (instruction_generator).
 
 Usage:
@@ -40,15 +40,11 @@ EXP_SCRIPTS = {
     7:  'exp7_flowchart_hyperparameter_optimization.py',
     8:  'exp8_inference_efficiency.py',
     9:  'exp9_routing_strategy.py',
-    10: 'exp10_advanced_routing.py',
-    11: 'exp11_ablation_optimization.py',
 }
 
-# exp9, exp10, exp11 需要附加 --all 参数
+# exp9 需要附加 --all 参数
 EXP_EXTRA_ARGS = {
     9:  ['--all'],
-    10: ['--all'],
-    11: ['--all'],
 }
 
 EXP_NAMES = {
@@ -61,8 +57,6 @@ EXP_NAMES = {
     7:  'FlowChart超参数优化',
     8:  '推理效率分析',
     9:  '路由策略对比',
-    10: '高级路由策略',
-    11: '消融实验优化',
 }
 
 STATUS_PASS = 'PASS'
@@ -91,12 +85,15 @@ def run_experiment(exp_num, args, skip_failed, previously_failed):
     # 附加各实验专属参数（如 --all）
     cmd.extend(EXP_EXTRA_ARGS.get(exp_num, []))
 
-    if args.from_cache:
-        cmd.append('--from-cache')
-    if args.test_mode:
-        cmd.append('--test-mode')
-    if args.no_bertscore:
-        cmd.append('--no-bertscore')
+    source = script.read_text(encoding="utf-8")
+    for flag in ("from-cache", "test-mode", "no-bertscore"):
+        if getattr(args, flag.replace("-", "_")) and "--" + flag in source:
+            cmd.append("--" + flag)
+    if exp_num in (1, 3, 6, 8):
+        for flag in ("router-checkpoint", "ensemble-base", "adapters-dir"):
+            value = getattr(args, flag.replace("-", "_"))
+            if value:
+                cmd.extend(["--" + flag, value])
 
     logger.info(f'实验{exp_num} ({EXP_NAMES[exp_num]}): 开始执行...')
     logger.info(f'执行命令: {" ".join(cmd)}')
@@ -134,7 +131,7 @@ def parse_int_list(s):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Run all comparison experiments (exp1–exp11)',
+        description='Run all comparison experiments (exp1–exp9)',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -158,7 +155,7 @@ Examples:
         """
     )
     parser.add_argument('--experiments', type=str, default=None,
-                        help='Comma-separated experiment numbers to run (default: all 1-11)')
+                        help='Comma-separated experiment numbers to run (default: all 1-9)')
     parser.add_argument('--skip', type=str, default=None,
                         help='Comma-separated experiment numbers to skip')
     parser.add_argument('--skip-failed', action='store_true',
@@ -169,6 +166,8 @@ Examples:
                         help='Pass --test-mode to each experiment script (10 samples)')
     parser.add_argument('--no-bertscore', action='store_true',
                         help='Pass --no-bertscore to each experiment script')
+    for flag in ("router-checkpoint", "ensemble-base", "adapters-dir"):
+        parser.add_argument("--" + flag)
     args = parser.parse_args()
 
     # Determine which experiments to run

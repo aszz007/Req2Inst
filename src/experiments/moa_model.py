@@ -70,15 +70,14 @@ class MoA(nn.Module):
         self.checkpoint_layers = True
         self.routers = nn.ModuleList()
         self.projections = []
-        targets = None
-        for expert in DOMAINS:
-            config = json.loads((adapters / f"{expert}_expert" / "adapter_config.json").read_bytes())
+        targets = ALL_PROJECTIONS
+        ranks = (rank, rank, 96)
+        for expert, size in zip(DOMAINS, ranks, strict=True):
+            config = json.loads((adapters / expert / "adapter_config.json").read_bytes())
             modules = set(config["target_modules"])
-            if targets is None:
-                targets = PROJECTIONS if modules == set(PROJECTIONS) else ALL_PROJECTIONS
             if (
-                config["r"] != rank
-                or config["lora_alpha"] != alpha
+                config["r"] != size
+                or config["lora_alpha"] != size * alpha / rank
                 or modules != set(targets)
                 or config.get("bias") != "none"
                 or config.get("use_dora")
@@ -89,7 +88,7 @@ class MoA(nn.Module):
             ):
                 raise ValueError(f"MoA adapter configuration mismatch: {expert}")
         states = [
-            load_file(adapters / f"{expert}_expert" / "adapter_model.safetensors") for expert in DOMAINS
+            load_file(adapters / expert / "adapter_model.safetensors") for expert in DOMAINS
         ]
         for index, layer in enumerate(base.model.layers):
             router = nn.Linear(base.config.hidden_size, len(DOMAINS), device=self.device)
@@ -106,8 +105,8 @@ class MoA(nn.Module):
                     for state in states
                 ]
                 if any(
-                    a.shape != (rank, projection.in_features) or b.shape != (projection.out_features, rank)
-                    for a, b in experts
+                    a.shape != (size, projection.in_features) or b.shape != (projection.out_features, size)
+                    for (a, b), size in zip(experts, ranks, strict=True)
                 ):
                     raise ValueError(f"MoA tensor shape mismatch: {prefix}")
                 replacement = ExpertProjection(projection, experts, alpha / rank, dropout)

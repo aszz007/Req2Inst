@@ -382,10 +382,10 @@ def main_batch(args):
     if args.exp:
         EXP_CACHE_MAP = {
             'exp1': ['baselines', 'lora_moe'],
-            'exp2': ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning', 'full_finetuning'],
+            'exp2': ['lora_moe', 'lora_single', 'p_tuning', 'prompt_tuning'],
             'exp3': ['lora_moe', 'lora_single', 'exp3_cross_domain'],
             'exp4': ['lora_moe_exp4'],
-            'exp5': ['lora_moe_exp5', 'lora_single_exp5', 'full_finetuning_exp5'],
+            'exp5': ['lora_moe_exp5', 'lora_single_exp5'],
             'exp6': ['few_shot', 'lora_moe'],
         }
         valid_dirs = EXP_CACHE_MAP.get(args.exp, [])

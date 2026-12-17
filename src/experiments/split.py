@@ -1,9 +1,11 @@
 ﻿"""Build source components, assign exact per-domain counts and verify global separation."""
 
+from typing import Dict, List, Sequence, Tuple
+
+import numpy as np
 import csv
 import io
 import json
-import random
 import re
 import shutil
 import unicodedata
@@ -67,7 +69,7 @@ def prepare_keys(row, assets_root):
     row.setdefault("input_sha256", digest(raw))
     specific = TEMPLATES[domain].build_prompt(raw)
     general = GeneralInstructionTemplate.build_prompt(
-        json.loads(raw) if domain == "uml" else raw, force_type=domain
+        json.loads(raw) if domain == "uml" else raw, force_type="flowchart" if domain == "uml" else domain
     )
     row.setdefault("prompt_sha256", digest(specific))
     keys.update({("actual-rendered-prompt", digest(normalized(p))) for p in (specific, general)})
@@ -110,162 +112,38 @@ def components(rows, assets_root):
     return groups
 
 
-def two_holdouts(items, val, test, rng):
-    # Joint two-bin subset sum preserves whole components and exact row targets.
-    # Choose with a fixed shuffle so equal-cost solutions do not follow file order.
-    items = sorted(items)
-    rng.shuffle(items)
-    sizes = items
-    # Prefer representative group-size balance by targeting both holdouts jointly.
-    reachable = {(0, 0): None}
-    for group, n in sizes:
-        for a, b in list(reachable):
-            if a + n <= val:
-                reachable.setdefault((a + n, b), ((a, b), group, "val"))
-            if b + n <= test:
-                reachable.setdefault((a, b + n), ((a, b), group, "test"))
-        if (val, test) in reachable:
-            break
-    if (val, test) not in reachable:
-        raise ValueError(f"Cannot achieve {val}/{test} with intact groups")
-    placed = {group: "train" for group, _ in items}
-    point = (val, test)
-    while point != (0, 0):
-        point, group, part = reachable[point]
-        placed[group] = part
-    return placed
+def dataset_signature(datasets_dir, assets_root=None):
+    root = Path(datasets_dir)
+    inputs = ("text.zip", "image/image_dataset.zip", "flowcharts/flowchart_dataset.zip",
+              "image/manifest.csv", "flowcharts/manifest.csv", "splits.csv",
+              "activity-diagrams.zip", "split_audit.json")
+    hashes = {name: signature(root / name) for name in inputs}
+    templates = Path(__file__).resolve().parents[2] / "models/prompt_templates"
+    hashes.update({p.name: signature(p) for p in templates.glob("*.py")})
+    if assets_root:
+        raw = Path(assets_root) / "data/raw"
+        for folder in ("image/coco_500", "image/design2code_484", "image/webpage_captures", "flowchart/diagrams"):
+            for p in (raw / folder).rglob("*"):
+                if p.suffix.lower() in (".jpg", ".png", ".jpeg"):
+                    hashes[str(p.relative_to(raw))] = signature(p)
+    return digest(hashes)
 
 
-def choose(groups):
-    mixed = {
-        key: Counter(r["domain"] for r in members)
-        for key, members in groups.items()
-        if len({r["domain"] for r in members}) > 1
-    }
-    # Mixed-domain components are put in the larger train stratum. Holdout
-    # targets are then solved over single-domain components.
-    assigned = dict.fromkeys(mixed, "train")
-    rng = random.Random(42)
-    for domain, (_, val, test) in TARGET.items():
-        items = [
-            (key, len(members))
-            for key, members in groups.items()
-            if key not in mixed and members[0]["domain"] == domain
-        ]
-        # Shuffle throughout the size distribution to keep large and small
-        # groups available to each partition, including the training partition.
-        # Singletons dominate Image, making this cheap.
-        trials = [two_holdouts(items, val, test, rng) for _ in range(12 if domain == "uml" else 4)]
-        size_by_id = dict(items)
-        group_target = len(items) / 10
-
-        def balance(mapping, size_by_id=size_by_id, domain=domain, group_target=group_target):
-            vals = [size_by_id[g] for g in mapping if mapping[g] == "val"]
-            tests = [size_by_id[g] for g in mapping if mapping[g] == "test"]
-            # Keep enough independent UML validation components for four-fold routing.
-            return (
-                int(domain == "uml" and len(vals) < 4),
-                abs(len(vals) - group_target) + abs(len(tests) - group_target),
-                abs(max(vals) - max(tests)),
-            )
-
-        assigned.update(min(trials, key=balance))
-    return assigned, len(mixed)
-
-
-def audit(rows, split_map):
-    datasets = {d: [r for r in rows if r["domain"] == d] for d in EXPERTS[:3]}
-    splits = {
-        d: tuple([r for r in items if split_map[r["source_id"]] == part] for part in PARTS)
-        for d, items in datasets.items()
-    }
-    splits["general"] = tuple([r for d in EXPERTS[:3] for r in splits[d][i]] for i in range(3))
-    for field in ("source_id", "group_id"):
-        train, val, test = ({r[field] for r in items} for items in splits["general"])
-        if train & val or train & test or val & test:
-            raise ValueError(f"Overlapping {field}")
-    memberships = defaultdict(set)
-    for row in rows:
-        for key in row["isolation_keys"]:
-            memberships[tuple(key)].add(split_map[row["source_id"]])
-    leaks = [key for key, parts in memberships.items() if len(parts) > 1]
-    if leaks:
-        raise AssertionError(f"Cross-split isolation keys: {leaks[:5]}")
-    stats = {}
-    for d, parts in splits.items():
-        if d != "general" and tuple(map(len, parts)) != TARGET[d]:
-            raise AssertionError(f"Unexpected {d} size")
-        stats[d] = {
-            part: {
-                "rows": len(items),
-                "components": len({r["group_id"] for r in items}),
-                "sources": len({r["source_id"] for r in items}),
-                "largest_component": max(Counter(r["group_id"] for r in items).values()),
-            }
-            for part, items in zip(PARTS, parts, strict=True)
-        }
-    return splits["general"], stats, len(memberships)
-
-
-def prepare(lineage, assets_root):
-    if DATA.exists():
-        raise FileExistsError("Choose a fresh run directory")
-    rows = read(lineage)
-    if len(rows) != 4972 or len({r["row_id"] for r in rows}) != len(rows):
-        raise ValueError("Lineage row count or uniqueness mismatch")
-    groups = components(rows, assets_root)
-    assignment, mixed = choose(groups)
-    split_map = {r["source_id"]: assignment[r["group_id"]] for r in rows}
-    general, stats, examined = audit(rows, split_map)
-    for part, items in zip(PARTS, general, strict=True):
-        items = sorted(items, key=lambda r: r["row_id"])
-        keys = (
-            "row_id",
-            "domain",
-            "input",
-            "source_id",
-            "group_id",
-            "input_sha256",
-            "canonical_input_sha256",
-            "prompt_sha256",
-        )
-        atomic(DATA / part / "Inputs.json", [{k: r[k] for k in keys} for r in items])
-        atomic(DATA / part / "References.json", {r["row_id"]: r["reference"] for r in items})
-    assets = []
-    for row in general[2]:
-        if row["domain"] == "text":
-            continue
-        path = ROOT / "VisualAssets" / row["asset_sha256"]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source_asset(row, assets_root), path)
-        assets.append({"row_id": row["row_id"], "domain": row["domain"], "sha256": row["asset_sha256"]})
-    atomic(DATA / "Visual.json", assets)
-    atomic(DATA / "SplitMap.json", split_map)
-    atomic(DATA / "IsolationKeys.json", {r["row_id"]: r["isolation_keys"] for r in rows})
-    atomic(
-        DATA / "SplitAudit.json",
-        {
-            "seed": 42,
-            "lineage_sha256": signature(lineage),
-            "origins": len(split_map),
-            "components": len(groups),
-            "mixed_components": mixed,
-            "isolation_keys": examined,
-            "leaked_isolation_keys": 0,
-            "partitions": stats,
-            "visual_test_rows": len(assets),
-        },
-    )
-    print(stats)
+def require_current(datasets_dir, assets_root):
+    if read(DATA / "SplitAudit.json").get("dataset_signature") != dataset_signature(datasets_dir, assets_root):
+        raise ValueError("Dataset, assets or prompts changed. Use prepare with a fresh --work directory.")
 
 
 def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
     """Populate work/Data from the tracked datasets/ archives and exact datasets/splits.csv."""
     datasets_dir = Path(datasets_dir)
     if (DATA / "SplitAudit.json").exists():
+        require_current(datasets_dir, assets_root)
         print(f"Data directory already prepared at {DATA}; reusing existing partitions.")
         return
 
+    from scripts.evaluation.verify_splits import verify_all
+    verified = verify_all(datasets_dir)
     splits_by_row: dict[str, dict[str, str]] = {}
     with (datasets_dir / "splits.csv").open("r", encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
@@ -371,13 +249,28 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
     split_map = {r["source_id"]: r["split"] for r in records}
     atomic(DATA / "SplitMap.json", split_map)
 
-    # Stage optional visual assets for DirectVLM if downloaded locally
+    expected = {}
+    for folder, key in (("image", "sha256"), ("flowcharts", "png_sha256")):
+        with (datasets_dir / folder / "manifest.csv").open(encoding="utf-8-sig") as stream:
+            for item in csv.DictReader(stream):
+                expected[item["row_id"].replace("flowchart:", "uml:", 1)] = item[key]
+
+    def stage(path, row):
+        h = signature(path)
+        if h != expected[row["row_id"]]:
+            raise ValueError(f"Visual input does not match manifest: {path}")
+        dest = ROOT / "VisualAssets" / h
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists() or signature(dest) != h:
+            shutil.copyfile(path, dest)
+        visual_rows.append({"row_id": row["row_id"], "domain": row["domain"], "sha256": h})
+
+    # Stage available Test assets for the direct visual baseline.
     visual_rows = []
     if assets_root is not None:
         assets_root = Path(assets_root)
         coco_dirs = (
             assets_root / "data" / "raw" / "image" / "coco_500",
-            assets_root / "data" / "raw" / "image" / "coco_1k",
         )
         d2c_dir = assets_root / "data" / "raw" / "image" / "design2code_484"
         web_dirs = (
@@ -399,28 +292,115 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
                         candidates.append(cdir / f"{cid}.jpg")
                 cand = next((p for p in candidates if p.is_file()), None)
                 if cand is not None:
-                    h = signature(cand)
-                    dest = ROOT / "VisualAssets" / h
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    if not dest.exists():
-                        shutil.copyfile(cand, dest)
-                    visual_rows.append({"row_id": rec["row_id"], "domain": "image", "sha256": h})
+                    stage(cand, rec)
             elif rec["domain"] == "uml":
                 stem = rec["row_id"].split(":", 1)[1]
                 matches = list(fc_dir.glob(f"**/{stem}.png")) if fc_dir.is_dir() else []
                 if matches:
-                    h = signature(matches[0])
-                    dest = ROOT / "VisualAssets" / h
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    if not dest.exists():
-                        shutil.copyfile(matches[0], dest)
-                    visual_rows.append({"row_id": rec["row_id"], "domain": "uml", "sha256": h})
+                    stage(matches[0], rec)
     atomic(DATA / "Visual.json", visual_rows)
 
-    audit_src = datasets_dir / "split_audit.json"
-    if audit_src.is_file():
-        audit_data = read(audit_src)
-    else:
-        audit_data = {"seed": 42, "origins": len(split_map), "leaked_isolation_keys": 0}
+    audit_data = read(datasets_dir / "split_audit.json")
+    audit_data.update(dataset_signature=dataset_signature(datasets_dir, assets_root),
+                      isolation_keys=verified["checked_isolation_keys"],
+                      leaked_isolation_keys=verified["cross_split_leaks"])
     atomic(DATA / "SplitAudit.json", audit_data)
     print({p: len(by_part[p]) for p in PARTS})
+
+
+def split_router_groups(
+    records: Sequence[Dict],
+    val_ratio: float = 0.2,
+    seed: int = 42,
+) -> Tuple[List[Dict], List[Dict]]:
+    """
+    Split non-test records into group-isolated router train / early-stop validation partitions.
+
+    Guards enforced:
+      1. Rejects any record with `split == 'test'` (strict router/test isolation).
+      2. Deduplicates records by canonical `row_id` (prevents General + specialized duplicates
+         from entering different partitions).
+      3. Keeps every `group_id` and `source_id` completely intact within a single partition.
+    """
+    if not records:
+        raise ValueError("Cannot split empty router records")
+    if not 0.0 < val_ratio < 1.0:
+        raise ValueError(f"val_ratio must be in (0, 1), got {val_ratio}")
+
+    deduped: Dict[str, Dict] = {}
+    for idx, rec in enumerate(records):
+        split = str(rec.get('split', '')).strip().lower()
+        if split == 'test':
+            raise ValueError(
+                f"Refusing to include test-split record '{rec.get('row_id')}' in router training/validation"
+            )
+        row_id = str(rec.get('row_id', '')).strip()
+        group_id = str(rec.get('group_id', '')).strip()
+        source_id = str(rec.get('source_id', '')).strip()
+        if not row_id or not group_id or not source_id:
+            raise ValueError(
+                f"Router record at index {idx} must include non-empty row_id, source_id, and group_id"
+            )
+        if row_id in deduped:
+            prev = deduped[row_id]
+            if prev['group_id'] != group_id or prev['source_id'] != source_id:
+                raise ValueError(f"Conflicting provenance for duplicated row_id '{row_id}'")
+            continue
+        deduped[row_id] = dict(rec)
+
+    # Merge components sharing either group_id or source_id via Union-Find
+    ordered = [deduped[rid] for rid in sorted(deduped)]
+    parent = list(range(len(ordered)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_seen: Dict[Tuple[str, str], int] = {}
+    for i, rec in enumerate(ordered):
+        for key in (('group', rec['group_id']), ('source', rec['source_id'])):
+            if key in first_seen:
+                parent[find(i)] = find(first_seen[key])
+            else:
+                first_seen[key] = i
+
+    comp_map: Dict[int, List[Dict]] = defaultdict(list)
+    for i, rec in enumerate(ordered):
+        comp_map[find(i)].append(rec)
+
+    components = sorted(comp_map.values(), key=lambda c: (-len(c), c[0]['row_id']))
+    if len(components) < 2:
+        raise ValueError("Need at least 2 disjoint source/group components to split router train and early-stop val")
+
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(components)).tolist()
+    target_val = max(1, round(len(ordered) * val_ratio))
+
+    val_rows: List[Dict] = []
+    train_rows: List[Dict] = []
+    for idx in order:
+        comp = components[idx]
+        if not val_rows or (len(val_rows) < target_val and len(train_rows) > 0):
+            val_rows.extend(comp)
+        else:
+            train_rows.extend(comp)
+    if not train_rows:
+        # Ensure both partitions remain non-empty
+        last_comp = components[order[-1]]
+        val_ids = {r['row_id'] for r in last_comp}
+        train_rows = [r for r in val_rows if r['row_id'] in val_ids]
+        val_rows = [r for r in val_rows if r['row_id'] not in val_ids]
+
+    train_rows.sort(key=lambda r: r['row_id'])
+    val_rows.sort(key=lambda r: r['row_id'])
+
+    # Final isolation invariant check
+    for key in ('row_id', 'source_id', 'group_id'):
+        tr_set = {r[key] for r in train_rows}
+        va_set = {r[key] for r in val_rows}
+        if tr_set & va_set:
+            raise AssertionError(f"Router train/val leakage on {key}: {list(tr_set & va_set)[:3]}")
+
+    return train_rows, val_rows

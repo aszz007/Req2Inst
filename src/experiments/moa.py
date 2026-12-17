@@ -23,13 +23,7 @@ def make(base, work, *, training=False):
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
     lm = LanguageModel(str(base), weight_dtype=torch.bfloat16 if training else torch.float16)
-    aliases = work / "MoA" / "Init"
-    aliases.mkdir(parents=True, exist_ok=True)
-    for domain in DOMAINS:
-        link = aliases / f"{domain}_expert"
-        if not link.exists():
-            link.symlink_to((work / "Adapters" / domain).resolve(), target_is_directory=True)
-    return lm, MoA(lm.model, aliases, 64, 128, 0.05)
+    return lm, MoA(lm.model, work / "Adapters", 64, 128, 0.05)
 
 
 def save(path, state):

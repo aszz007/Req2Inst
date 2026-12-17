@@ -4,7 +4,7 @@ This directory stores the structured datasets, exact split tables, FlowChart dia
 
 ## Partition Summary
 
-[`splits.csv`](splits.csv) assigns every sample (`4,972` rows total) to a unique `row_id`, `domain`, `source_id`, `group_id` (Union-Find connected component), and `split` (`train` / `val` / `test`). [`split_audit.json`](split_audit.json) records the verified audit (**3,431** origins, **1,754** connected groups, **25,506** isolation keys, **0** cross-split leaks).
+[`splits.csv`](splits.csv) assigns every sample (`4,972` rows total) to a unique `row_id`, `domain`, `source_id`, `group_id` (Union-Find connected component), and `split` (`train` / `val` / `test`). [`split_audit.json`](split_audit.json) records the verified audit (**3,431** origins, **1,754** connected groups, **25,151** isolation keys, **0** cross-split leaks).
 
 | Domain | Total | Train | Validation | Test | Key Format |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -79,7 +79,7 @@ The FlowChart modality covers **10** software domains (`authentication`, `bookin
    ```json
    {"system_boundary":{"name":"Orders","is_present":true},"actors":[{"name":"Buyer","role_status":"active"}],"nodes":[{"id":"N0","type":"start","actor":"Buyer","label":"Start","kind":"primary","is_ref":false},{"id":"N1","type":"action","actor":"Buyer","label":"Order","kind":"primary","is_ref":false},{"id":"N2","type":"end","actor":"Buyer","label":"End","kind":"primary","is_ref":false}],"edges":[{"from":"N0","to":"N1","type":"sequence"},{"from":"N1","to":"N2","type":"sequence"}],"overall_description":"The buyer places an order."}
    ```
-2. **Deterministic verification & rebuild from `.puml`:** Verify 1:1 structural parity between `datasets/activity-diagrams.zip` and `datasets/flowcharts/flowchart_dataset.zip` via:
+2. **Structural verification against `.puml`:** Verify 1:1 structural parity between `datasets/activity-diagrams.zip` and `datasets/flowcharts/flowchart_dataset.zip` via:
    ```bash
    python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
    ```

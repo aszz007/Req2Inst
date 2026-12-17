@@ -4,7 +4,6 @@
 按顺序执行所有训练任务：
   - 第1轮：Prompt Tuning (4个专家，约4小时)
   - 第2轮：P-Tuning v2 (4个专家，约5小时)
-  - 第3轮：准全参数微调 (4个专家，约7小时)
 
 总计：12个模型，预计约16小时
 
@@ -12,7 +11,7 @@
   python scripts/training/train_all_experts.py
 
   可选参数：
-    --method {prompt_tuning,p_tuning,full_finetuning,all} [...]
+    --method {prompt_tuning,p_tuning,all} [...]
              训练指定方法，可指定多个（默认：all）
     --expert {text,image,flowchart,general,all}
              仅训练指定专家（默认：all）
@@ -24,8 +23,6 @@
   # 仅训练Prompt Tuning
   python scripts/training/train_all_experts.py --method prompt_tuning
 
-  # 训练P-Tuning v2和准全参数微调（跳过Prompt Tuning）
-  python scripts/training/train_all_experts.py --method p_tuning full_finetuning --skip-failed
 
   # 仅训练文本专家（所有方法）
   python scripts/training/train_all_experts.py --expert text
@@ -67,12 +64,6 @@ TRAINING_TASKS = {
         'flowchart': 'scripts/training/p_tuning/train_flowchart_expert.py',
         'general': 'scripts/training/p_tuning/train_general_expert.py',
     },
-    'full_finetuning': {
-        'text': 'scripts/training/full_finetuning/train_text_expert.py',
-        'image': 'scripts/training/full_finetuning/train_image_expert.py',
-        'flowchart': 'scripts/training/full_finetuning/train_flowchart_expert.py',
-        'general': 'scripts/training/full_finetuning/train_general_expert.py',
-    }
 }
 
 
@@ -80,7 +71,6 @@ ESTIMATED_TIME = {
     'lora_moe': {'text': 0.8, 'image': 0.2, 'flowchart': 0.5, 'general': 1.5},
     'prompt_tuning': {'text': 1.0, 'image': 0.3, 'flowchart': 0.75, 'general': 1.9},
     'p_tuning': {'text': 1.3, 'image': 0.4, 'flowchart': 0.9, 'general': 2.3},
-    'full_finetuning': {'text': 1.8, 'image': 0.6, 'flowchart': 1.25, 'general': 3.0},
 }
 
 
@@ -93,7 +83,6 @@ def print_header():
     print("  - 第1轮：LoRA-MoE (4个专家，约3小时)")
     print("  - 第2轮：Prompt Tuning (4个专家，约4小时)")
     print("  - 第3轮：P-Tuning v2 (4个专家，约5小时)")
-    print("  - 第4轮：准全参数微调 (4个专家，约7小时)")
     print("\n总预计时间：约19小时")
     print("=" * 80 + "\n")
 
@@ -187,8 +176,6 @@ def main():
   # 仅训练Prompt Tuning
   python scripts/training/train_all_experts.py --method prompt_tuning
   
-  # 训练P-Tuning v2和准全参数微调（跳过Prompt Tuning）
-  python scripts/training/train_all_experts.py --method p_tuning full_finetuning --skip-failed
   
   # 仅训练文本专家（所有方法）
   python scripts/training/train_all_experts.py --expert text
@@ -201,7 +188,7 @@ def main():
     parser.add_argument(
         '--method',
         nargs='+',
-        choices=['lora_moe', 'prompt_tuning', 'p_tuning', 'full_finetuning', 'all'],
+        choices=['lora_moe', 'prompt_tuning', 'p_tuning', 'all'],
         default=['all'],
         help='训练指定方法，可指定多个（默认：all）'
     )
@@ -245,7 +232,6 @@ def main():
                 'lora_moe': 'LoRA-MoE（混合专家微调）',
                 'prompt_tuning': 'Prompt Tuning（软提示）',
                 'p_tuning': 'P-Tuning v2（前缀微调）',
-                'full_finetuning': '准全参数微调'
             }[method]
 
             total_method_time = sum(

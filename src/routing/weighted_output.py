@@ -19,11 +19,9 @@ class Generation:
 
 
 def combine_scores(logits, weights, mode):
-    """Fuse in float32. Probability mixtures normalize each expert first."""
+    """Fuse logits in float32."""
     if mode == 'logit':
         return sum(weight * scores.float() for scores, weight in zip(logits, weights))
-    if mode == 'probability':
-        return sum(weight * scores.float().softmax(-1) for scores, weight in zip(logits, weights))
     raise ValueError(f'Unknown fusion mode: {mode}')
 
 

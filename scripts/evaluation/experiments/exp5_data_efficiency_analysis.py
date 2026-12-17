@@ -5,7 +5,7 @@ Experiment 5: Data Efficiency Analysis
 Measure how performance scales with training data fraction.
 
 Data fractions: [0.10, 0.25, 0.50, 0.75, 1.00]
-Methods: lora_moe (text expert), lora_single (general), full_finetuning (text expert)
+Methods: lora_moe (text expert), lora_single (general)
 
 Output: outputs/evaluations/experiments/exp5_data_efficiency/
 """
@@ -40,7 +40,7 @@ EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp5_data_effi
 CACHE_DIR_BASE = path_cfg.OUTPUTS_DIR / 'inference_cache'
 
 FRACTIONS = [0.10, 0.25, 0.50, 0.75, 1.00]
-METHODS = ['lora_moe', 'lora_single', 'full_finetuning']
+METHODS = ['lora_moe', 'lora_single']
 
 
 def _is_full_run_cache(cache_dir, filename):
@@ -68,8 +68,6 @@ def _get_ckpt_path(method, fraction):
     if fraction == 1.00:
         if method == 'lora_moe':
             return path_cfg.LORA_MOE_CKPTS['text']
-        elif method == 'full_finetuning':
-            return path_cfg.FULL_FINETUNING_CKPTS['text']
     return path_cfg.CHECKPOINTS_DIR / f'exp5_{method}' / f'text_{tag}'
 
 def _release_gpu(trainer=None):
@@ -124,20 +122,6 @@ def train_for_fraction(method, fraction, train_data, args):
             trainer.setup_model()
             trainer.train()
 
-        elif method == 'full_finetuning':
-            from src.training.full_finetuning_trainer import FullFineTuningTrainer
-            trainer = FullFineTuningTrainer(
-                expert_type='text',
-                output_dir=str(ckpt_path),
-                debug_samples=False
-            )
-            trainer.prepare_data()
-            trainer._raw_train_data = subset
-            trainer.train_dataset = subset
-            if not trainer.epochs_from_env:
-                trainer.train_cfg.num_epochs = trainer._get_num_epochs_from_data()
-            trainer.setup_model()
-            trainer.train()
 
         logger.info(f'训练完成: {ckpt_path}')
     finally:
@@ -163,7 +147,7 @@ def run_inference(method, fraction, test_data, args):
 
     logger.info(f'{method}/{tag}: 从 {ckpt_path} 执行推理')
 
-    if method in ('lora_moe', 'full_finetuning'):
+    if method == 'lora_moe':
         from src.experts import TextExpert
         expert = TextExpert(lora_path=str(ckpt_path), use_4bit=False)
     else:
@@ -209,8 +193,8 @@ def plot_learning_curves(fraction_results, exp_dir):
     plots_dir.mkdir(parents=True, exist_ok=True)
 
     fig, ax = plt.subplots(figsize=(9, 5))
-    colors = {'lora_moe': '#1f77b4', 'lora_single': '#ff7f0e', 'full_finetuning': '#2ca02c'}
-    labels = {'lora_moe': 'LoRA-MoE', 'lora_single': 'LoRA-Single', 'full_finetuning': 'Full FT'}
+    colors = {'lora_moe': '#1f77b4', 'lora_single': '#ff7f0e'}
+    labels = {'lora_moe': 'LoRA-MoE', 'lora_single': 'LoRA-Single'}
 
     for method in METHODS:
         xs, ys = [], []

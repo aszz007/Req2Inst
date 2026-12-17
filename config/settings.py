@@ -18,16 +18,6 @@ ALL_LINEAR_TARGET_MODULES: Tuple[str, ...] = (
     "up_proj",
     "down_proj",
 )
-# Archived Release v1.0.0 adapters (RevisionV4 NF4, Round 1 BF16, Legacy Exp2)
-# were trained with these 4 attention projections; kept explicitly separate from
-# the official framework default (ALL_LINEAR_TARGET_MODULES).
-ATTENTION_TARGET_MODULES: Tuple[str, ...] = (
-    "q_proj",
-    "k_proj",
-    "v_proj",
-    "o_proj",
-)
-
 @dataclass
 class ModelConfig:
     """文本模型配置（用于Expert训练和推理）"""
@@ -217,14 +207,6 @@ class PathConfig:
             'general': self.CHECKPOINTS_DIR / "prompt_tuning" / "general_expert",
         }
 
-        # Full Fine-tuning方法（最强基线）
-        self.FULL_FINETUNING_CKPTS = {
-            'text': self.CHECKPOINTS_DIR / "full_finetuning" / "text_expert",
-            'image': self.CHECKPOINTS_DIR / "full_finetuning" / "image_expert",
-            'flowchart': self.CHECKPOINTS_DIR / "full_finetuning" / "flowchart_expert",
-            'general': self.CHECKPOINTS_DIR / "full_finetuning" / "general_expert",
-        }
-
         # 专家LoRA权重映射（集中配置）
         # 指向 checkpoints/lora_moe/ 作为默认加载路径，与 LORA_MOE_CKPTS 保持一致
         self.EXPERT_LORA_PATHS = {
@@ -318,7 +300,7 @@ class PathConfig:
         Args:
             expert_name: 专家名称（'text', 'image', 'flowchart', 'general'）
             method: 微调方法（'lora_moe', 'lora_single', 'p_tuning',
-                    'prompt_tuning', 'full_finetuning'），默认使用 lora_moe
+                    'prompt_tuning'），默认使用 lora_moe
 
         Returns:
             Path: 权重路径
@@ -330,7 +312,6 @@ class PathConfig:
             'lora_moe': self.LORA_MOE_CKPTS,
             'p_tuning': self.PTUNING_CKPTS,
             'prompt_tuning': self.PROMPT_TUNING_CKPTS,
-            'full_finetuning': self.FULL_FINETUNING_CKPTS,
         }
 
         if method == 'lora_single':
@@ -413,8 +394,6 @@ class LoRAConfig:
     def __post_init__(self):
         """
         设置默认目标模块（论文正文配置：Qwen3-8B 全线性层）。
-        注：已发布历史权重（Release v1.0.0）实际仅注入 ATTENTION_TARGET_MODULES
-        （q/k/v/o_proj），切勿将已有历史权重标注为全线性层训练。
         """
         if self.target_modules is None:
             self.target_modules = list(ALL_LINEAR_TARGET_MODULES)
@@ -433,11 +412,6 @@ class LoRAConfig:
     def get_modality_id_config(cls):
         """Modality-ID 单 LoRA 配置（r=64, alpha=128, dropout=0.05, 全线性层）"""
         return cls(rank=64, alpha=128, dropout=0.05, target_modules=list(ALL_LINEAR_TARGET_MODULES))
-
-    @classmethod
-    def get_attention_only_config(cls, rank: int = 64, alpha: int = 128, dropout: float = 0.05):
-        """4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj）"""
-        return cls(rank=rank, alpha=alpha, dropout=dropout, target_modules=list(ATTENTION_TARGET_MODULES))
 
     @classmethod
     def get_flowchart_config(cls, rank: int = 96, alpha: int = 192, dropout: float = 0.05):
@@ -627,101 +601,6 @@ class PromptTuningConfig:
         """更大的配置"""
         return cls(num_virtual_tokens=20, prompt_tuning_init="RANDOM")
 
-
-@dataclass
-class FullFineTuningConfig:
-    """[历史高秩 LoRA 近似配置 / 非论文 Table 3 主基线]
-
-    说明：尽管类名与历史脚本路径保留为 FullFineTuning 以兼容旧缓存，但实际采用的是
-    高秩 LoRA（r=64, alpha=128, 4 注意力层）近似，并非真实全参数微调；论文最新版 Table 3
-    已不包含 Full Fine-Tuning 基线。
-    """
-
-    # 使用高rank LoRA（保守高质量配置）
-    use_high_rank_lora: bool = True
-    lora_rank: int = 64  # exp4搜索最优值（与lora_moe保持一致）
-    lora_alpha: int = 128  # 2倍rank
-    lora_dropout: float = 0.05
-
-    # 目标模块（仅attention层以节省显存）
-    target_modules: List[str] = None
-
-    # 训练配置（保守配置）
-    learning_rate: float = 1e-4  # 比LoRA更小的学习率
-    num_epochs: int = 3  # 适中的epochs
-    weight_decay: float = 0.01
-    warmup_ratio: float = 0.1
-
-    # 梯度裁剪（防止梯度爆炸）
-    max_grad_norm: float = 0.5
-
-    # 批次大小（保守配置）
-    batch_size: int = 1  # 最保守batch size
-    gradient_accumulation_steps: int = 16  # 有效batch=16
-
-    # 序列长度（保守高质量配置）
-    max_seq_length: int = 2048  # 覆盖90% Text + 70% FlowChart
-
-    def __post_init__(self):
-        """初始化target_modules"""
-        if self.target_modules is None:
-            # 仅覆盖注意力层（移除FFN以节省显存）
-            self.target_modules = [
-                "q_proj", "k_proj", "v_proj", "o_proj",  # 注意力层
-            ]
-
-    @classmethod
-    def get_default_config(cls):
-        """默认配置（保守高质量策略）"""
-        return cls(
-            lora_rank=64,
-            lora_alpha=128,
-            max_seq_length=2048,
-            gradient_accumulation_steps=16,
-            num_epochs=3
-        )
-
-    @classmethod
-    def get_memory_efficient_config(cls):
-        """显存高效配置（如果发生OOM时降级使用）
-
-        相比默认配置：
-        - rank保持16（质量优先）
-        - max_seq_length降至1536（覆盖Text短样本+部分长样本）
-        - 显存占用降低约10-15%
-        """
-        return cls(
-            lora_rank=64,
-            lora_alpha=128,
-            max_seq_length=1536,
-            gradient_accumulation_steps=16,
-            num_epochs=3
-        )
-
-    @classmethod
-    def get_balanced_config(cls):
-        """平衡配置（质量与覆盖率平衡）"""
-        return cls(
-            lora_rank=12,
-            lora_alpha=24,
-            max_seq_length=1536,
-            gradient_accumulation_steps=16,
-            num_epochs=3
-        )
-
-    @classmethod
-    def get_max_quality_config(cls):
-        """最高质量配置（需要较大显存）
-
-        警告：可能OOM，仅在有充足显存余量时使用
-        """
-        return cls(
-            lora_rank=32,
-            lora_alpha=64,
-            max_seq_length=1536,
-            gradient_accumulation_steps=8,
-            num_epochs=3
-        )
 
 @dataclass
 class InferenceConfig:
@@ -931,7 +810,6 @@ _model_config = None  # 文本模型选择
 _vision_model_config = None  # 视觉模型选择
 _ptuning_config = None  # P-Tuning v2配置
 _prompt_tuning_config = None  # Prompt Tuning配置
-_full_finetuning_config = None  # Full Fine-tuning配置
 
 
 def get_path_config() -> PathConfig:
@@ -948,15 +826,13 @@ def get_lora_config(config_type: str = "conservative") -> LoRAConfig:
 
     Args:
         config_type: 'conservative' (默认正文 r=64 全线性层), 'budget_matched' (r=256),
-                     'modality_id' (r=64), 'attention_only' (历史权重 q/k/v/o_proj), 'aggressive' (r=16)
+                     'modality_id' (r=64), 'aggressive' (r=16)
     """
     key = (config_type or "conservative").strip().lower()
     if key == "budget_matched":
         return LoRAConfig.get_budget_matched_config()
     if key == "modality_id":
         return LoRAConfig.get_modality_id_config()
-    if key == "attention_only":
-        return LoRAConfig.get_attention_only_config()
     if key == "flowchart":
         return LoRAConfig.get_flowchart_config()
     if key == "aggressive":
@@ -1004,24 +880,6 @@ def get_prompt_tuning_config(config_type: str = "default") -> PromptTuningConfig
         else:
             _prompt_tuning_config = PromptTuningConfig.get_default_config()
     return _prompt_tuning_config
-
-
-def get_full_finetuning_config(config_type: str = "default") -> FullFineTuningConfig:
-    """
-    获取Full Fine-tuning配置单例
-
-    Args:
-        config_type: 配置类型
-            - 'default': 默认配置（rank=64，接近全参数微调）
-            - 'memory_efficient': 显存优化配置（rank=32，显存占用更低）
-    """
-    global _full_finetuning_config
-    if _full_finetuning_config is None:
-        if config_type == "memory_efficient":
-            _full_finetuning_config = FullFineTuningConfig.get_memory_efficient_config()
-        else:
-            _full_finetuning_config = FullFineTuningConfig.get_default_config()
-    return _full_finetuning_config
 
 
 def get_inference_config() -> InferenceConfig:

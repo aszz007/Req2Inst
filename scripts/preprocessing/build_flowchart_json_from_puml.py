@@ -1,14 +1,4 @@
-"""Deterministically parse swimlane FlowChart PlantUML sources into structured FlowChart JSON.
-
-Converts all 1,500 PlantUML `.puml` activity-diagram sources in
-`datasets/activity-diagrams.zip` into the canonical 5-field FlowChart JSON schema:
-  `system_boundary`, `actors`, `nodes`, `edges`, `overall_description`.
-
-Can either verify existing `datasets/flowcharts/flowchart_dataset.zip` against
-`datasets/activity-diagrams.zip` (`--verify-only`) or rebuild
-`flowchart_dataset.zip` preserving each row's `Header`, `overall_description`,
-and `Instruction`.
-"""
+"""Check PlantUML graph structure without generating model inputs or labels."""
 
 from __future__ import annotations
 
@@ -29,7 +19,7 @@ CANONICAL_KEYS = ("system_boundary", "actors", "nodes", "edges", "overall_descri
 
 
 def parse_swimlane_puml(source: str, overall_description: str | None = None) -> dict:
-    """Parse a serial swimlane PlantUML activity diagram into canonical 5-field FlowChart JSON."""
+    """Parse a swimlane PlantUML activity diagram into canonical 5-field FlowChart JSON."""
     actors: list[dict] = []
     nodes: list[dict] = []
     edges: list[dict] = []
@@ -67,6 +57,7 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
         pending[:] = [{"from": node_id}]
         return node_id
 
+    loops = []
     for line in map(str.strip, source.splitlines()):
         if not line or line.startswith(("@", "skinparam ")):
             continue
@@ -86,6 +77,18 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
             emit("start", "Start")
         elif line == "stop":
             emit("end", "End")
+        elif line == "repeat":
+            loops.append((len(nodes), len(stack)))
+        elif line.startswith("repeat while"):
+            match = re.fullmatch(r"repeat while \((.+)\) is \(yes\) not \(no\)", line)
+            if not loops or not match:
+                raise ValueError("Invalid repeat condition")
+            first, depth = loops.pop()
+            if first >= len(nodes) or depth != len(stack):
+                raise ValueError("Invalid repeat body")
+            key = emit("decision", match.group(1))
+            edges.append({"from": key, "to": nodes[first]["id"], "type": "branch", "condition": "yes"})
+            pending[0]["condition"] = "no"
         elif line.startswith("if ("):
             match = re.fullmatch(r"if \((.*)\) then \(yes\)", line)
             if not match:
@@ -117,6 +120,8 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
         else:
             raise ValueError(f"Unsupported PlantUML line: {line}")
 
+    if loops:
+        raise ValueError("Unclosed repeat block")
     if stack:
         raise ValueError("Unclosed conditional block in PlantUML source")
 
@@ -140,7 +145,7 @@ def _load_puml_sources(puml_zip: Path) -> dict[str, str]:
     return sources
 
 
-def rebuild_or_verify(puml_zip: Path, dataset_zip: Path, verify_only: bool = False) -> int:
+def verify_graphs(puml_zip: Path, dataset_zip: Path) -> int:
     puml_sources = _load_puml_sources(puml_zip)
     if len(puml_sources) != 1500:
         raise ValueError(f"Expected 1,500 .puml sources in {puml_zip}, found {len(puml_sources)}")
@@ -152,69 +157,24 @@ def rebuild_or_verify(puml_zip: Path, dataset_zip: Path, verify_only: bool = Fal
     if len(rows) != 1500:
         raise ValueError(f"Expected 1,500 rows in {dataset_zip}, found {len(rows)}")
 
-    updated_rows = []
-    mismatches = 0
+    seen = set()
     for row in rows:
         header = row["Header"].strip()
-        if header not in puml_sources:
-            raise KeyError(f"Missing .puml source for {header}")
+        if header in seen or header not in puml_sources:
+            raise ValueError(f"Duplicate or missing source for {header}")
+        seen.add(header)
         existing = json.loads(row["Description"])
-        overall_desc = (existing.get("overall_description") or "").strip()
-        fc_json = parse_swimlane_puml(puml_sources[header], overall_description=overall_desc)
-        assert tuple(fc_json.keys()) == CANONICAL_KEYS
-        serialized = json.dumps(fc_json, ensure_ascii=False, separators=(",", ":"))
-
-        if verify_only:
-            if existing != fc_json:
-                mismatches += 1
-        else:
-            updated_rows.append(
-                {
-                    "Header": header,
-                    "Description": serialized,
-                    "Instruction": row["Instruction"].strip(),
-                }
-            )
-
-    if verify_only:
-        if mismatches:
-            print(f"FAIL: {mismatches}/1500 FlowChart JSON entries differ from .puml sources", file=sys.stderr)
-            return 1
-        print("PASS: All 1,500 FlowChart JSON entries match datasets/activity-diagrams.zip exactly.")
-        return 0
-
-    buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=["Header", "Description", "Instruction"], lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(updated_rows)
-    with zipfile.ZipFile(dataset_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("flowchart_dataset.csv", buf.getvalue().encode("utf-8-sig"))
-    print(f"Rebuilt {dataset_zip} with 1,500 canonical 5-field FlowChart JSON entries ({dataset_zip.stat().st_size} bytes).")
+        graph = parse_swimlane_puml(puml_sources[header], existing.get("overall_description"))
+        if graph != existing:
+            raise ValueError(f"Graph mismatch: {header}")
+    print(f"PASS: {len(rows)} diagram structures checked")
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--puml-zip",
-        type=Path,
-        default=REPO_ROOT / "datasets" / "activity-diagrams.zip",
-        help="Path to datasets/activity-diagrams.zip",
-    )
-    parser.add_argument(
-        "--dataset-zip",
-        type=Path,
-        default=REPO_ROOT / "datasets" / "flowcharts" / "flowchart_dataset.zip",
-        help="Path to datasets/flowcharts/flowchart_dataset.zip",
-    )
-    parser.add_argument(
-        "--verify-only",
-        action="store_true",
-        help="Verify that flowchart_dataset.zip matches the .puml sources without modifying files",
-    )
-    args = parser.parse_args()
-    return rebuild_or_verify(args.puml_zip, args.dataset_zip, verify_only=args.verify_only)
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--puml-zip", type=Path, default=REPO_ROOT / "datasets/activity-diagrams.zip")
+    parser.add_argument("--dataset-zip", type=Path, default=REPO_ROOT / "datasets/flowcharts/flowchart_dataset.zip")
+    args = parser.parse_args()
+    raise SystemExit(verify_graphs(args.puml_zip, args.dataset_zip))

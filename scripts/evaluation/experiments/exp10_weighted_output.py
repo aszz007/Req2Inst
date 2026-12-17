@@ -19,7 +19,6 @@ sys.path.insert(0, str(ROOT))
 DOMAINS = ('text', 'image', 'flowchart', 'uml')
 EXPERTS = ('text', 'image', 'flowchart', 'general')
 SPLITS = ('train', 'validation', 'test')
-FUSION_CANDIDATES = (('logit', 1.0), ('logit', 0.5), ('logit', 2.0), ('probability', 1.0))
 BASE = ROOT / 'base_models/Qwen3-8B'
 ADAPTERS = ROOT / 'checkpoints/lora_moe'
 
@@ -258,15 +257,7 @@ def fit(args, manifest, splits, prompts, binding, runtime, decoder, refs):
     features = decoder.features([prompts[row['id']] for row in dev], args.batch_size)
     n_train = len(splits['train'])
     router, training = train_router(features, scores, n_train, args.seed, args.epochs)
-    probabilities = router.predict_proba(features[n_train:])
-    candidates = []
-    for mode, temperature in FUSION_CANDIDATES:
-        routes = top2_routes(probabilities, temperature)
-        outputs = run_generation(args, decoder, validation, prompts, routes, f'val_{mode}_{temperature}',
-                                 generation_binding, mode)
-        mean = sum(score(refs[row['id']], row['text']) for row in outputs) / len(outputs)
-        candidates.append({'mode': mode, 'temperature': temperature, 'mean_rougeL': mean})
-    chosen = max(candidates, key=lambda candidate: candidate['mean_rougeL'])
+    chosen = {'mode': 'logit', 'temperature': 1.0}
     args.work.mkdir(parents=True, exist_ok=True)
     checkpoint = args.work / 'Router.pt'
     temporary = args.work / 'Router.tmp'
@@ -281,7 +272,7 @@ def fit(args, manifest, splits, prompts, binding, runtime, decoder, refs):
         'train_count': n_train, 'validation_count': len(validation), 'seed': args.seed, 'epochs': args.epochs,
         'fit_batch_size': args.batch_size, 'training': training, 'dev_reference_sha256': digest(refs),
         'checkpoint_sha256': file_digest(checkpoint), 'feature_dim': features.shape[1],
-        'validation_candidates': candidates, 'selected': chosen,
+        'selected': chosen,
     })
 
 
@@ -301,10 +292,8 @@ def predict(args, manifest, rows, prompts, binding, runtime, decoder):
     features = decoder.features([prompts[row['id']] for row in rows], args.batch_size)
     probabilities = router.predict_proba(features)
     routing_seconds = perf_counter() - started
-    chosen = fitted['selected']
-    fusion_mode = args.fusion_mode if args.fusion_mode != 'auto' else chosen['mode']
-    temperature = chosen['temperature'] if args.fusion_mode == 'auto' else 1.0
-    fused = top2_routes(probabilities, temperature)
+    fusion_mode, temperature = 'logit', 1.0
+    fused = top2_routes(probabilities)
     equal_fused = equal_top2_routes(fused)
     methods = {
         'hard_by_domain': ([[('flowchart' if row['domain'] == 'uml' else row['domain'], 1.0)] for row in rows], 'logit'),
@@ -346,7 +335,11 @@ def score_run(args):
         raise ValueError('Predictions do not match the fit record')
     score = quality_scorer()
     use_bertscore = bool(getattr(args, 'with_bertscore', False))
-    metrics = EnhancedMetrics(use_bertscore=use_bertscore, strict_bertscore=use_bertscore)
+    metrics = EnhancedMetrics(use_bertscore=False)
+    if use_bertscore:
+        from bert_score import BERTScorer
+        bert = BERTScorer(model_type=str(args.bert), num_layers=17, lang='en', batch_size=8)
+        from scripts.evaluation.recompute_from_caches import summarize_binary
     ids = [row['id'] for row in rows]
     groups = defaultdict(list)
     domains = defaultdict(list)
@@ -363,11 +356,12 @@ def score_run(args):
         if [item['id'] for item in outputs] != ids:
             raise ValueError(f'Prediction IDs do not match for {name}')
         format_results = metrics.calculate_format_metrics([item['text'] for item in outputs])['detailed_results']
-        bert_scores = (
-            metrics.calculate_bertscore([item['text'] for item in outputs], [refs[item['id']] for item in outputs]).get('f1_scores')
-            if use_bertscore
-            else None
-        )
+        bert_scores = None
+        if use_bertscore:
+            _, _, f1 = bert.score([item['text'] for item in outputs], [refs[item['id']] for item in outputs])
+            bert_scores = f1.tolist()
+            if len(bert_scores) != len(rows) or not np.isfinite(bert_scores).all():
+                raise ValueError(f'Invalid BERTScore vector for {name}')
         values = [
             {
                 'id': item['id'],
@@ -390,6 +384,9 @@ def score_run(args):
                                     'mean_rougeL': sum(values[i]['rougeL'] for i in indices) / len(indices)}
                            for domain, indices in domains.items()},
         }
+        if use_bertscore:
+            summary[name].update(summarize_binary(
+                [v['rougeL'] for v in values], bert_scores, [v['format_pass'] for v in values], .50, .85, False))
     rng = np.random.default_rng(42)
     draws = rng.integers(len(groups), size=(2000, len(groups))) if len(groups) > 1 else None
     fused = np.array([item['rougeL'] for item in per_method['weighted_top2']])
@@ -421,10 +418,14 @@ def score_run(args):
 
 def make_diagnostic(args):
     """Build a strict source-isolated manifest using val for router train/validation and test strictly for test."""
-    from src.baselines.inference_utils import split_router_groups
     from src.training.data_loader import GeneralDatasetLoader, split_dataset_for_expert
 
     _, val_rows, test_rows = split_dataset_for_expert(GeneralDatasetLoader(use_domain_templates=True).load_all_data(), 'general')
+    write_partitions(args, val_rows, test_rows)
+
+
+def write_partitions(args, val_rows, test_rows):
+    from src.experiments.split import split_router_groups
     router_train, router_val = split_router_groups(val_rows, val_ratio=0.25, seed=args.seed)
 
     def _pick(pool, split_name, limit_per_domain):
@@ -489,7 +490,7 @@ def verify_decoder(args, rows, prompts, decoder):
         checks[expert + '_endpoint_hf'] = solo_tokens == hf_tokens
         checks[expert + '_endpoint_batch'] = [item.token_ids for item in endpoint] == solo_tokens
     route = [(pair[0], 0.6), (pair[1], 0.4)]
-    for mode in ('logit', 'probability'):
+    for mode in ('logit',):
         routes = [route, route[::-1], [(pair[0], 0.3), (pair[1], 0.7)]][:len(chosen)]
         batch = decoder.generate(chosen, routes, args.batch_size, mode)
         solo = decoder.generate(chosen, routes, 1, mode)
@@ -529,16 +530,14 @@ def main():
     )
     parser.add_argument(
         '--fusion-mode',
-        choices=('logit', 'probability', 'auto'),
-        default='logit',
-        help='Output fusion mode (logit = official manuscript output-level logit fusion; probability = softmax mixture; auto = validation-selected)',
-    )
+        choices=('logit',), default='logit', help='Fuse expert logits before decoding')
     parser.add_argument('--batch-size', type=positive_int, default=1)
-    parser.add_argument('--max-new-tokens', type=positive_int, default=450)
+    parser.add_argument('--max-new-tokens', type=positive_int, default=512)
     parser.add_argument('--max-prompt-tokens', type=positive_int, default=4096)
     parser.add_argument('--per-domain', type=positive_int, default=1)
     parser.add_argument('--epochs', type=positive_int, default=40)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--bert', default='roberta-large')
     parser.add_argument('--with-bertscore', action='store_true',
                         help='Compute BERTScore F1 (roberta-large) alongside ROUGE-L and format checks during score stage')
     args = parser.parse_args()

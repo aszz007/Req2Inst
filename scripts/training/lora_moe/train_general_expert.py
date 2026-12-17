@@ -158,9 +158,9 @@ def main():
     parser = argparse.ArgumentParser(description='训练通用专家（默认遵循论文 Table 1：BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）')
     parser.add_argument('--unified-template', action='store_true', default=False,
                         help='使用统一通用模板而非分域专用模板（默认关闭，以与 GeneralExpert 推理模板一致）')
-    parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id', 'attention_only'),
+    parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id'),
                         default='conservative',
-                        help='LoRA 配置预设（默认 conservative: r=64 全线性层；budget_matched: r=256；attention_only: 历史 4 投影层）')
+                        help='LoRA 配置预设（默认 conservative: r=64 全线性层；budget_matched: r=256）')
     parser.add_argument('--effective-batch-size', type=int, default=16,
                         help='有效训练 batch size（默认: 16）')
     args = parser.parse_args()

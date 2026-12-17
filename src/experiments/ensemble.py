@@ -61,8 +61,8 @@ def top2_routes(probabilities, temperature=1.0):
 def add_ensemble_args(parser):
     from config.settings import get_path_config
     root = get_path_config().PROJECT_ROOT
-    parser.add_argument('--router-checkpoint', type=Path, default=root / 'outputs/exp10_eval/Router.pt')
-    parser.add_argument('--adapters-dir', type=Path, default=root / 'checkpoints/lora_moe')
+    parser.add_argument('--router-checkpoint', type=Path, default=root / 'outputs/comparison/MLP/Router.pt')
+    parser.add_argument('--adapters-dir', type=Path, default=root / 'outputs/comparison/Adapters')
     parser.add_argument('--ensemble-base', type=Path, default=get_path_config().get_text_model_path())
 
 
@@ -75,7 +75,7 @@ def adapter_files(args):
                     if p.is_file()), folder / 'adapter_model.safetensors')
 
 
-def runtime(base, adapters, checkpoint, max_new_tokens=450):
+def runtime(base, adapters, checkpoint, max_new_tokens=512):
     import torch
     from src.routing.learned_router import RouterMLP
 

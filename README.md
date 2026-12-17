@@ -21,8 +21,7 @@ Every instruction follows the three-part schema:
 
 Core routing and fusion methods included in this repository:
 
-- **Primary Manuscript Architecture — Multi-Expert LoRA (`Multi-Expert-4`) with MLP Router Top-2 Output-Level Logit Fusion (`Output Ensemble`):** `Qwen/Qwen3-8B` paired with four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`) and a sample-level `MLP Router` selecting the Top-2 experts, normalizing their probabilities, and combining their output logits before decoding ($\mathbf{z}'_t = \sum_{i \in \mathcal{S}} \alpha_i \mathbf{z}_{i,t}$; `src/routing/moe_model.py`, `src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`). Supports `Output Ensemble` (`Top-2 Weighted`), `Top-2 Equal`, `Learned Router` (`Top-1`), and `Hard Routing`, kept strictly separate from legacy parameter-space merging (`src/routing/soft_router.py`).
-- **Optional Extended Consensus-Fusion Suite (`cross64`, `Beam-A1S`, `FB-Whole-MBR`):** standalone extended research pipeline (`scripts/evaluation/run_comparison.py`, `src/experiments/`) implementing 64-token prefix set-ranking (`cross64`), section-aware token probability mixtures (`A1-equal`, `A1S`), beam search (`Beam-A1S`), and family-balanced whole-instruction MBR consensus (`FB-Whole-MBR`). These extended ablations are separate from the main manuscript's MLP Top-2 logit fusion method.
+- **Primary Manuscript Architecture — Multi-Expert LoRA (`Multi-Expert-4`) with MLP Router Top-2 Output-Level Logit Fusion (`Output Ensemble`):** `Qwen/Qwen3-8B` paired with four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`) and a sample-level `MLP Router` selecting the Top-2 experts, normalizing their probabilities, and combining their output logits before decoding ($\mathbf{z}'_t = \sum_{i \in \mathcal{S}} \alpha_i \mathbf{z}_{i,t}$; `src/routing/moe_model.py`, `src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`). Supports `Output Ensemble` (`Top-2 Weighted`), `Top-2 Equal`, `Learned Router` (`Top-1`), and `Hard Routing`.
 
 ## 2. Installation
 
@@ -51,7 +50,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Install the PyTorch wheel matching your operating system and CUDA toolkit if running GPU inference or training. Offline dataset verification, cache-based metric recomputation, and statistical tests run on CPU.
+Install the PyTorch wheel matching your operating system and CUDA toolkit if running GPU inference or training. Offline dataset verification, and statistical tests run on CPU.
 
 ## 3. Dataset Preparation
 
@@ -87,7 +86,7 @@ python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image
 
 ### FlowChart Diagrams and PlantUML Sources
 
-Extract the 10 topic archives under `datasets/flowcharts/*.zip` into `data/raw/flowchart/diagrams/`. To deterministically verify or rebuild all 1,500 canonical 5-field FlowChart JSON records (`system_boundary`, `actors`, `nodes`, `edges`, `overall_description`) directly from `datasets/activity-diagrams.zip`:
+Extract the 10 topic archives under `datasets/flowcharts/*.zip` into `data/raw/flowchart/diagrams/`. For new diagrams, use Qwen3-VL-8B to extract the five-field graph as shown in Section 7. Verify the stored graphs against their PlantUML sources with the following command.
 
 ```bash
 python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
@@ -104,7 +103,7 @@ Exact source-isolated split assignments are fixed in [`datasets/splits.csv`](dat
 - FlowChart `topic × complexity` family keys and normalized PlantUML source hashes;
 - Normalized input strings, canonical JSON hashes, and rendered specific/general prompt hashes.
 
-Verified audit statistics (from `datasets/split_audit.json`): **4,972** samples, **3,431** origins, **1,754** connected groups, **25,506** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` strictly reads `datasets/splits.csv` across all training, inference, retrieval, routing, and evaluation entrypoints (no random re-splitting or missing-ID fallback; explicit errors on missing/empty/unknown/duplicate IDs, conflicting splits, or cross-partition source/group overlap). Retrieval baselines (`BM25`, `LSA`) index exclusively the training partition, and router training/early-stopping is strictly isolated from the test partition.
+Verified audit statistics (from `datasets/split_audit.json`): **4,972** samples, **3,431** origins, **1,754** connected groups, **25,151** isolation keys, and **0** cross-split leaks. `src/training/data_loader.py` strictly reads `datasets/splits.csv` across all training, inference, retrieval, routing, and evaluation entrypoints (no random re-splitting or missing-ID fallback; explicit errors on missing/empty/unknown/duplicate IDs, conflicting splits, or cross-partition source/group overlap). Retrieval baselines (`BM25`, `LSA`) index exclusively the training partition, and router training/early-stopping is strictly isolated from the test partition.
 
 Verify all datasets and split invariants locally:
 
@@ -123,35 +122,11 @@ Base models are downloaded directly from Hugging Face under their upstream licen
 | Visual Model (Open-Domain MS COCO Offline Extraction) | `Salesforce/blip2-opt-2.7b` (`BLIP-2`) | https://huggingface.co/Salesforce/blip2-opt-2.7b |
 | Semantic Metric Backbone (BERTScore) | `FacebookAI/roberta-large` | https://huggingface.co/FacebookAI/roberta-large |
 
-## 6. Trained Adapters and Router Checkpoints
+## 6. Training and Inference Configuration
 
-Trained LoRA adapters, baseline checkpoints, router checkpoints (`MLP Router` and `cross64` Set-Ranker), and per-sample prediction/evaluation caches are published via GitHub Releases ([`v1.0.0`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0), [`v1.0.1`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.1), and [`v1.0.2`](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.2)) and indexed with sizes and SHA-256 checksums in [`artifacts/manifest.json`](artifacts/manifest.json).
-
-Inspect available artifacts:
-
-```bash
-python scripts/download_artifacts.py --list
-```
-
-Download released model weights and evaluation caches by group (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for complete package details):
-
-```bash
-# Evaluation predictions and per-sample metric caches (Test & Validation partitions)
-python scripts/download_artifacts.py --group revision-v4-caches
-
-# Trained LoRA adapters, router checkpoints, baselines, and Adapted MoA
-python scripts/download_artifacts.py --group adapters-v4
-
-# Baseline adapters (LoRA-MoE, LoRA-Single, Prompt Tuning, P-Tuning v2, MLP router)
-python scripts/download_artifacts.py --group adapters-legacy
-```
-
-### Training and Inference Configuration
-
-Fresh training runs use BF16 with TF32 enabled, and GPU inference uses FP16 (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for per-package checkpoint metadata):
+Fresh training runs use BF16 with TF32 enabled, and GPU inference uses FP16:
 
 - **Framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64, alpha=128` (FlowChart `r=96, alpha=192`), `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
-- **Archived checkpoints:** PEFT reads `target_modules` and adapter metadata automatically from each released checkpoint's `adapter_config.json`. Report any newly re-evaluated run in a fresh output directory.
 
 ## 7. Inference
 
@@ -162,7 +137,8 @@ Run end-to-end instruction generation on local inputs (`inputs/text/`, `inputs/i
 python scripts/inference/generate_instructions.py \
   --input-dir inputs \
   --routing-strategy top2_weighted \
-  --router-checkpoint outputs/exp10_eval/Router.pt \
+  --adapters-dir outputs/comparison/Adapters \
+  --router-checkpoint outputs/comparison/MLP/Router.pt \
   --output-format json
 
 # Rule-based Hard Routing (no router checkpoint required)
@@ -190,93 +166,33 @@ Official evaluation metrics are implemented in `src/utils/enhanced_metrics.py`, 
 - **ROUGE-L:** `rouge-score` `RougeScorer(["rougeL"], use_stemmer=False)` (arithmetic mean across samples).
 - **BERTScore:** `roberta-large` (`lang="en"`, `num_layers=17`). Strict mode raises an error if BERTScore is unavailable rather than silently falling back to ROUGE-only evaluation.
 - **Format Pass:** complete three-part structure (`Definition:` with non-empty content, `Emphasis & Caution:`, `Things to Avoid:`).
-- **Semantic Pass:** `ROUGE-L >= 0.50` AND `BERTScore F1 >= 0.85` (thresholds are CLI-configurable; legacy `0.40 / 0.82` can be audited explicitly).
+- **Semantic Pass:** `ROUGE-L >= 0.50` AND `BERTScore F1 >= 0.85`.
 - **Mutually Exclusive Binary F1 (`TP + FP + FN = N`):**
   - `TP`: format valid AND semantic pass;
   - `FP`: format valid AND semantic fail;
   - `FN`: format invalid (regardless of semantic score).
 
-## 9. Predictions and Evaluation Caches
+## 9. Grouped comparison
 
-The released evaluation cache archive (`caches-revision-v4-nf4.zip`) provides held-out **Test** and **Validation** outputs (`497` samples each), candidate pools, router scores, per-sample metrics, and calibration records. Use only **Test** rows for held-out benchmark comparisons (see [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for all archive groups).
-
-## 10. Experiment Reproduction
-
-### Path 1: Fast Offline Reproduction from Released Caches (No GPU or Retraining)
+Prepare the raw assets from Section 3 and base models from Section 5 before running the comparison. Use a fresh work directory for each run.
 
 ```bash
-# 1. Verify datasets and source-isolated splits
 python scripts/evaluation/verify_splits.py
-
-# 2. Fetch only the RevisionV4 cache archive
-python scripts/download_artifacts.py --group revision-v4-caches
-
-# 3. Recompute archived RevisionV4 independent test tables (verifying raw predictions + Format + ROUGE-L + Binary F1)
-python scripts/evaluation/recompute_from_caches.py \
-  --suite revision_v4 \
-  --cache-dir outputs/artifacts/revision_v4_nf4 \
-  --verify-predictions
-
-# 4. Run paired statistical significance tests (20,000 bootstrap CI, paired t-test, cluster t-test, Holm p)
-python scripts/evaluation/statistical_analysis.py \
-  --suite revision_v4 \
-  --cache-dir outputs/artifacts/revision_v4_nf4
+python scripts/evaluation/run_comparison.py prepare --work outputs/comparison
+python scripts/evaluation/run_comparison.py all --work outputs/comparison
 ```
 
-### Path 2: Full Inference and Evaluation from Downloaded Datasets and Adapters
+See [reproduction instructions](docs/reproducibility.md) for individual stages. The run writes expert and baseline adapters to `Adapters/`, the router to `MLP/Router.pt`, and held-out predictions and scores to `MLP/` under the work directory.
 
-```bash
-# 1. Prepare structured datasets and General partitions
-python scripts/preprocessing/build_general_dataset.py
+## 10. Experiment mapping
 
-# 2. Download trained adapters & routers, plus raw visual assets if running Direct VLM
-python scripts/download_artifacts.py --group adapters-v4
-python scripts/preprocessing/prepare_design2code_images.py --output-dir data/raw/image/design2code_484
-python scripts/preprocessing/capture_webpage_screenshots.py unpack --output-dir data/raw/image/webpage_captures
-python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_500
-
-# 3. New MLP logit-fusion run using the downloaded adapters. This fits a new router.
-#    Keep --precision fp16 for the archived RevisionV4 adapters.
-python scripts/evaluation/experiments/exp10_weighted_output.py make-manifest --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval
-python scripts/evaluation/experiments/exp10_weighted_output.py fit     --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/DevReferences.json --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision fp16
-python scripts/evaluation/experiments/exp10_weighted_output.py predict --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --base base_models/Qwen3-8B --adapters checkpoints/revision_v4_nf4/Adapters --precision fp16 --fusion-mode logit
-python scripts/evaluation/experiments/exp10_weighted_output.py score   --manifest outputs/exp10_eval/Manifest.json --work outputs/exp10_eval --references outputs/exp10_eval/TestReferences.json
-
-```
-
-### Path 3: End-to-End Training from Scratch
-
-```bash
-# Leak-free grouped comparison suite (prepare splits, then train all experts + single/specific/tagged/matched/MoA)
-python scripts/evaluation/run_comparison.py prepare --work outputs/train_from_scratch
-python scripts/evaluation/run_comparison.py all \
-  --work outputs/train_from_scratch \
-  --base base_models/Qwen3-8B \
-  --vlm base_models/Qwen3-VL-8B-Instruct \
-  --bert base_models/roberta-large
-
-# Individual modality experts (uses official datasets/splits.csv)
-python scripts/training/lora_moe/train_all_experts.py --all
-```
-
-For Exp1, Exp3, Exp6 and Exp8, pass the same `--adapters-dir`, `--ensemble-base` and `--router-checkpoint` used for the MLP evaluation. FlowCharts use Qwen3-VL. For raw images, use `--vision-version blip2` for open-domain photographs and `--vision-version qwen3` for UI screenshots.
-
-For Table 4, add `--specific-adapter outputs/train_from_scratch/Adapters/specific` to the Exp10 `predict` command with the corresponding four experts and router, then run `score` and `python scripts/evaluation/statistical_analysis.py --suite table4 --cache-dir outputs/exp10_eval`. The comparison requires both methods on every Test ID.
-
-### Paper Table and Experiment Mapping
-
-See [config/experiments_catalog.json](config/experiments_catalog.json) and [docs/data-and-artifacts.md](docs/data-and-artifacts.md) for the complete mapping from research questions to scripts, checkpoints, and evaluation caches.
-
-| Research Question / Experiment | Primary Script | Checkpoints / Release Group | Cache Suite |
-| --- | --- | --- | --- |
-| RQ1 (Table 2): Baselines (`BM25`, `LSA`, `Template Filling`, `Zero-Shot` LLMs, `Multi-Expert LoRA`) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` (`--include-api-baselines` for external API LLMs) | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (local baselines + configurable API baselines via env vars) |
-| RQ2 (Table 3): `LoRA (Unified)`, `LoRA (Task-Specific)`, `LoRA (Budget-Matched)`, `LoRA (Modality-ID)`, `VLM (Direct)`, `VLM (JSON)` | `scripts/evaluation/run_comparison.py` | `adapters-v4` | `caches-revision-v4-nf4.zip` (Test) |
-| RQ2 (Table 3): PEFT comparisons (`Prompt Tuning`, `P-Tuning v2`, `LoRA`) | `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| RQ3 (Tables 5–6): `Multi-Expert-3` vs `Multi-Expert-4` (`Hard` & `Top-2`), Cross-Domain Matrix, `Adapted MoA` | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py`, `scripts/evaluation/run_comparison.py` | `adapters-legacy`, `adapters-v4` | `caches-legacy-exp1-to-exp10.zip`, `caches-revision-v4-nf4.zip` |
-| RQ4 (Tables 7–9): LoRA Hyperparameter Sensitivity (Text & FlowChart) & Data Scale | `exp4_lora_hyperparameter_optimization.py`, `exp5_data_efficiency_analysis.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| RQ5 (Fig. 5): Few-Shot Prompting vs `Multi-Expert LoRA` | `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| RQ6 (Tables 10–13): Routing Strategies (`Hard`, `Learned Router` Top-1, `Output Ensemble` Top-2 Equal/Weighted), Inference Efficiency | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp8_inference_efficiency.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip`, `caches-legacy-exp1-to-exp10.zip` |
-| Paired Statistical Significance (Table 4 / Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py --suite table4` | CPU | Exp10 `Scores.json` and `Predictions.json` with `weighted_top2` and `specific` |
+| Comparison | Entry point and outputs |
+| --- | --- |
+| Single LoRA, task-specific prompts, Modality-ID and Budget-Matched | `run_comparison.py` trains and evaluates `single`, `specific`, `tagged` and `matched` |
+| MLP routing and output fusion | `router` fits on development data. `fusion` scores the independent Test partition and writes `Table4.json` |
+| Adapted MoA and visual baselines | `moa` and `vision` produce Test predictions for `evaluate` |
+| Routing bounds and strategy controls | [Routing comparison](scripts/evaluation/experiments/exp9_routing_strategy.py) |
+| Additional baseline, ablation and efficiency experiments | [Experiment scripts](scripts/evaluation/experiments/) |
 
 ## 11. Human Evaluation
 

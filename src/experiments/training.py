@@ -70,7 +70,7 @@ def train(base, work, arm, smoke=False):
     from torch.utils.data import SequentialSampler, Subset
     from transformers import Trainer, TrainerCallback, TrainingArguments, set_seed
 
-    from src.training import base_trainer as historical
+    from src.training import base_trainer as trainer_module
     from src.training.lora_trainer import LoRATrainer
 
     dest = work / "Adapters" / arm
@@ -124,7 +124,7 @@ def train(base, work, arm, smoke=False):
             (
                 c
                 for c in trainer.callback_handler.callbacks
-                if isinstance(c, historical.NaNAwareEarlyStoppingCallback)
+                if isinstance(c, trainer_module.NaNAwareEarlyStoppingCallback)
             ),
             None,
         )
@@ -158,11 +158,6 @@ def train(base, work, arm, smoke=False):
             nonlocal tokens
             tokens += int(inputs["attention_mask"].sum().item())
             return super().training_step(model, inputs, *args, **kwargs)
-
-        def _load_best_model(self):
-            if arm == "matched" and not smoke:
-                self.model.save_pretrained(work / "Adapters" / "matched-last")
-            return super()._load_best_model()
 
     path = dest / "training_checkpoints"
     eligible = [p for p in path.glob("checkpoint-*") if (p / "Accounting.json").is_file()]
@@ -219,7 +214,7 @@ def train(base, work, arm, smoke=False):
             # validation checkpoint with the same metric used by the experts.
             kwargs["callbacks"] = kwargs["callbacks"][:1]
         for callback in kwargs["callbacks"]:
-            if isinstance(callback, historical.NaNAwareEarlyStoppingCallback):
+            if isinstance(callback, trainer_module.NaNAwareEarlyStoppingCallback):
                 for key, value in (previous.get("early_stopping_state") or {}).items():
                     setattr(callback, key, value)
         kwargs["callbacks"].append(Ledger())
@@ -227,13 +222,13 @@ def train(base, work, arm, smoke=False):
         return trainer
 
     # Restrict the Trainer overrides to this single-process training call.
-    original = historical.Trainer, historical.TrainingArguments
+    original = trainer_module.Trainer, trainer_module.TrainingArguments
     try:
-        historical.Trainer, historical.TrainingArguments = make_trainer, arguments
+        trainer_module.Trainer, trainer_module.TrainingArguments = make_trainer, arguments
         if not runner.train():
             raise RuntimeError(f"Historical training failed for {arm}")
     finally:
-        historical.Trainer, historical.TrainingArguments = original
+        trainer_module.Trainer, trainer_module.TrainingArguments = original
     state = trainer.state
     details = accounting(state)
     if "best_model_checkpoint" in vars(state) and not state.best_model_checkpoint:
@@ -243,8 +238,6 @@ def train(base, work, arm, smoke=False):
             raise ValueError(
                 f"Training budget mismatch: {tokens}/{state.global_step} != {expected}/{target_steps}"
             )
-        if not (work / "Adapters/matched-last/adapter_config.json").is_file():
-            raise RuntimeError("Missing step-aligned terminal checkpoint")
     if not (dest / "adapter_model.safetensors").is_file():
         raise RuntimeError(f"Missing saved adapter for {arm}")
     atomic(

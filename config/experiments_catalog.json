@@ -139,54 +139,44 @@
     "primary_evaluation_suite": {
       "description": "Held-out evaluation suite on exact source-isolated Train/Val/Test partitions (3,978/497/497) with official metrics (ROUGE-L use_stemmer=False >= 0.50, BERTScore roberta-large >= 0.85, Format=3-part).",
       "entrypoint": "scripts/evaluation/run_comparison.py",
-      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite revision_v4",
-      "stats_script": "scripts/evaluation/statistical_analysis.py --suite revision_v4",
-      "methods": [
-        "single (LoRA Unified r=64)",
-        "tagged (LoRA Modality-ID r=64)",
-        "matched (LoRA Budget-Matched r=256)",
-        "DirectVLM (Qwen3-VL-8B-Instruct raw image)",
-        "ZeroShotJSON (Qwen3-VL-8B-Instruct structured JSON)",
-        "HardDomain (Multi-Expert Hard Routing, 4 experts)",
-        "GeneralOnly (General LoRA expert)",
-        "MoA (Adapted Mixture-of-LoRAs)",
-        "cross64Top1",
-        "A1-equal (Top-2 Equal fusion)",
-        "A1S (Top-2 Weighted fusion)",
-        "Beam-A1S",
-        "FB-Whole-MBR"
+      "stages": [
+        "prepare",
+        "train",
+        "predict",
+        "router",
+        "fusion",
+        "moa",
+        "vision",
+        "evaluate"
       ],
-      "evaluation_scope": {
-        "partition": "Test",
-        "download_group": "revision-v4-caches"
-      }
+      "stats_script": "scripts/evaluation/statistical_analysis.py",
+      "methods": [
+        "single",
+        "specific",
+        "tagged",
+        "matched",
+        "MoA",
+        "hard_by_domain",
+        "general_only",
+        "learned_top1",
+        "equal_top2",
+        "weighted_top2",
+        "VLM (Direct)",
+        "VLM (JSON)"
+      ]
     },
-    "bf16_development_controls": {
-      "description": "Unquantized BF16 development-partition (n=497) suite covering MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit), Set-Ranker, Budget-Matched r=256 controls, DirectVLM, ZeroShotJSON, and MoA.",
-      "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py",
-      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite round1_bf16",
-      "evaluation_scope": {
-        "partition": "Validation / Development",
-        "eligible_for_independent_test": false
-      }
-    },
-    "research_question_scripts": {
-      "description": "Per-RQ experiment entrypoints and archived prediction caches.",
-      "recompute_script": "scripts/evaluation/recompute_from_caches.py --suite legacy_exp",
-      "scripts": {
-        "RQ1_Table2": "scripts/evaluation/experiments/exp1_baseline_comparison.py",
-        "RQ2_Table3": "scripts/evaluation/experiments/exp2_compare_finetuning_methods.py",
-        "RQ3_MultiExpert3_vs_4_CrossDomain": "scripts/evaluation/experiments/exp3_moe_architecture_validation.py",
-        "RQ4_LoRA_Hyperparameters": "scripts/evaluation/experiments/exp4_lora_hyperparameter_optimization.py",
-        "RQ5_Data_Efficiency": "scripts/evaluation/experiments/exp5_data_efficiency_analysis.py",
-        "FewShot": "scripts/evaluation/experiments/exp6_fewshot_vs_finetuning.py",
-        "FlowChart_Hyperparameters": "scripts/evaluation/experiments/exp7_flowchart_hyperparameter_optimization.py",
-        "Inference_Efficiency": "scripts/evaluation/experiments/exp8_inference_efficiency.py",
-        "Routing_Strategies": "scripts/evaluation/experiments/exp9_routing_strategy.py",
-        "Advanced_Routing_MLP": "scripts/evaluation/experiments/exp10_advanced_routing.py",
-        "Ensemble_Ablation": "scripts/evaluation/experiments/exp11_ablation_optimization.py"
-      }
-    },
+    "research_question_scripts": [
+      "scripts/evaluation/experiments/exp10_weighted_output.py",
+      "scripts/evaluation/experiments/exp1_baseline_comparison.py",
+      "scripts/evaluation/experiments/exp2_compare_finetuning_methods.py",
+      "scripts/evaluation/experiments/exp3_moe_architecture_validation.py",
+      "scripts/evaluation/experiments/exp4_lora_hyperparameter_optimization.py",
+      "scripts/evaluation/experiments/exp5_data_efficiency_analysis.py",
+      "scripts/evaluation/experiments/exp6_fewshot_vs_finetuning.py",
+      "scripts/evaluation/experiments/exp7_flowchart_hyperparameter_optimization.py",
+      "scripts/evaluation/experiments/exp8_inference_efficiency.py",
+      "scripts/evaluation/experiments/exp9_routing_strategy.py"
+    ],
     "human_evaluation": {
       "zenodo_url": "https://zenodo.org/records/24889963",
       "doi": "10.5281/zenodo.24889963",

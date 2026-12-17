@@ -230,7 +230,7 @@ class BaseTrainer(ABC):
 
         Args:
             expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
-            method_name: 微调方法名称（'lora_moe', 'p_tuning', 'prompt_tuning', 'full_finetuning'）
+            method_name: 微调方法名称（'lora_moe', 'p_tuning', 'prompt_tuning'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则从配置获取）
             use_rtx4090_optimization: 是否启用RTX 4090优化
@@ -457,8 +457,6 @@ class BaseTrainer(ABC):
         # 根据微调方法调整（P-Tuning和Prompt Tuning收敛较慢）
         if self.method_name in ['p_tuning', 'prompt_tuning']:
             method_epochs = base_epochs + 1
-        elif self.method_name == 'full_finetuning':
-            method_epochs = base_epochs
         else:
             method_epochs = base_epochs
 
@@ -651,16 +649,9 @@ class BaseTrainer(ABC):
 
             # 训练前强制清空GPU缓存
             if torch.cuda.is_available():
-                # Full Fine-tuning需要更激进的显存清理
-                if self.method_name == 'full_finetuning':
-                    for i in range(3):
-                        torch.cuda.empty_cache()
-                        torch.cuda.synchronize()
-                    logger.info("Full Fine-tuning: 已三重清空GPU缓存")
-                else:
-                    torch.cuda.empty_cache()
-                    if self.expert_type in ['flowchart', 'general']:
-                        logger.info(f"{self.expert_type}专家训练前已清空GPU缓存，最大化可用显存")
+                torch.cuda.empty_cache()
+                if self.expert_type in ['flowchart', 'general']:
+                    logger.info(f"{self.expert_type}专家训练前已清空GPU缓存，最大化可用显存")
 
                 # 打印训练前显存状态
                 allocated = torch.cuda.memory_allocated() / 1024**3
@@ -668,14 +659,6 @@ class BaseTrainer(ABC):
                 total = torch.cuda.get_device_properties(0).total_memory / 1024**3
                 free = total - allocated
                 logger.info(f"[训练前] GPU显存: 已用={allocated:.2f}GB, 可用≈{free:.2f}GB, 总计={total:.2f}GB")
-
-                # Full Fine-tuning的显存预警
-                if self.method_name == 'full_finetuning' and allocated > 10.0:
-                    logger.error(f"警告: 训练前显存已占用{allocated:.2f}GB，可能导致OOM！")
-                    logger.error("建议:")
-                    logger.error("  1. 检查是否有其他进程占用GPU (nvidia-smi)")
-                    logger.error("  2. 重启Python进程清理显存")
-                    logger.error("  3. 关闭不必要的程序")
 
             # 创建输出目录
             self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -745,14 +728,8 @@ class BaseTrainer(ABC):
             }
 
             # 梯度裁剪配置
-            # Full Finetuning：较严格裁剪（rank大，需要稳定训练）
-            # 其他方法：标准裁剪
-            if self.method_name == 'full_finetuning':
-                training_args_dict['max_grad_norm'] = 0.8
-                logger.info(f"{self.method_name}使用较严格梯度裁剪(0.8)以保证训练稳定性")
-            else:
-                training_args_dict['max_grad_norm'] = 1.0
-                logger.info(f"{self.method_name}使用标准梯度裁剪(1.0)")
+            training_args_dict['max_grad_norm'] = 1.0
+            logger.info(f"{self.method_name}使用标准梯度裁剪(1.0)")
 
             # load_best_model_at_end（某些方法如P-Tuning v2和Prompt Tuning不支持）
             if not getattr(self, 'disable_load_best_model', False):
@@ -775,13 +752,7 @@ class BaseTrainer(ABC):
 
             # RTX 4090优化配置
             if self.use_rtx4090_optimization:
-                # 检查是否需要减少workers（如P-Tuning v2或Full Fine-tuning）
-                # Full Fine-tuning使用最小worker配置
-                if self.method_name == 'full_finetuning':
-                    num_workers = 2
-                    prefetch_factor = 1
-                    logger.info(f"Full Fine-tuning使用最小dataloader配置: workers=2, prefetch=1")
-                elif self.expert_type in ['flowchart', 'general'] and getattr(self, 'reduced_workers', False):
+                if self.expert_type in ['flowchart', 'general'] and getattr(self, 'reduced_workers', False):
                     num_workers = 2
                     prefetch_factor = 1
                     logger.info(f"{self.expert_type}专家使用最小dataloader配置: workers=2, prefetch=1")
@@ -804,7 +775,7 @@ class BaseTrainer(ABC):
                     training_args_dict['bf16_full_eval'] = True
                     logger.info(f"{self.method_name}: 启用bf16_full_eval=True，确保eval与训练精度一致，防止NaN验证损失")
 
-                if getattr(self, 'reduced_workers', False) or self.method_name == 'full_finetuning':
+                if getattr(self, 'reduced_workers', False):
                     logger.info(f"使用减少的dataloader workers: {num_workers} (显存优化)")
             else:
                 if torch.cuda.is_available():

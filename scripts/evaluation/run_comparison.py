@@ -10,14 +10,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 STAGES = ("train", "predict", "router", "fusion", "moa", "vision", "evaluate")
-SINGLES = ("single", "specific", "tagged", "matched", "matched-last")
+SINGLES = ("single", "specific", "tagged", "matched")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("prepare", "all", *STAGES))
     parser.add_argument("--work", type=Path, default=REPO / "outputs/comparison")
-    parser.add_argument("--lineage", type=Path, help="Optional raw lineage JSON for full Union-Find rebuild")
     parser.add_argument("--datasets", type=Path, default=REPO / "datasets", help="Tracked datasets directory for prepare")
     parser.add_argument("--assets", type=Path, default=REPO)
     parser.add_argument("--base", type=Path, default=REPO / "base_models/Qwen3-8B")
@@ -29,15 +28,19 @@ def main():
     from src.experiments.data import DATA, EXPERTS, partition
 
     if args.stage == "prepare":
-        from src.experiments.split import prepare, prepare_from_datasets
-
-        if args.lineage:
-            prepare(args.lineage, args.assets)
-        else:
-            prepare_from_datasets(args.datasets, args.assets)
+        from src.experiments.split import prepare_from_datasets
+        prepare_from_datasets(args.datasets, args.assets)
         return
     if not (DATA / "SplitAudit.json").is_file():
         parser.error("Run prepare first with the same --work directory.")
+    from src.experiments.split import require_current
+    require_current(args.datasets, args.assets)
+    if args.stage in ("all", "vision", "evaluate"):
+        from src.experiments.data import read
+        expected = {r["row_id"] for r in partition("test") if r["domain"] != "text"}
+        staged = {r["row_id"] for r in read(DATA / "Visual.json")}
+        if staged != expected:
+            parser.error(f"Missing {len(expected - staged)} Test visual inputs. Prepare raw assets and use a fresh work directory.")
     if args.stage == "all":
         for stage in STAGES:
             subprocess.run(
@@ -47,6 +50,7 @@ def main():
                     stage,
                     "--work",
                     work,
+                    "--datasets", args.datasets, "--assets", args.assets,
                     "--base",
                     args.base,
                     "--vlm",
@@ -61,28 +65,45 @@ def main():
     if args.stage == "train":
         from src.experiments.training import train
 
-        for arm in (*EXPERTS, *SINGLES[:-1]):
+        for arm in (*EXPERTS, *SINGLES):
             train(base, work, arm)
             gc.collect()
     elif args.stage == "predict":
         from src.experiments.batch import solos
 
-        for part in ("val", "test"):
-            rows = partition(part)
-            for arm in ("experts",) if part == "val" else ("experts", *SINGLES):
-                solos(base, work, part, arm, rows)
-                gc.collect()
-    elif args.stage == "router":
-        from src.experiments import router
+        rows = partition("test")
+        for arm in ("single", "tagged", "matched"):
+            solos(base, work, "test", arm, rows)
+            gc.collect()
+    elif args.stage in ("router", "fusion"):
+        from types import SimpleNamespace
+        from src.experiments.data import references
+        from scripts.evaluation.experiments.exp10_weighted_output import write_partitions
 
-        for part, action in (("val", router.fit), ("test", router.predict)):
-            rows = partition(part)
-            router.collect(base, work, part, rows)
-            action(base, work, rows)
-    elif args.stage == "fusion":
-        from src.experiments.fusion import generate
+        dest = work / "MLP"
+        manifest = dest / "Manifest.json"
+        script = REPO / "scripts/evaluation/experiments/exp10_weighted_output.py"
+        common = ["--manifest", manifest, "--work", dest, "--base", base,
+                  "--adapters", work / "Adapters", "--max-new-tokens", "512"]
 
-        generate(work, base)
+        def run(stage, *extra):
+            subprocess.run([sys.executable, script, stage, *common, *extra], check=True)
+
+        def samples(part):
+            refs = references(part)
+            return [dict(r, row_id=r["row_id"].replace("uml:", "flowchart:", 1),
+                         domain="flowchart" if r["domain"] == "uml" else r["domain"],
+                         split=part, output=refs[r["row_id"]]) for r in partition(part)]
+
+        if args.stage == "router":
+            write_partitions(SimpleNamespace(stage="make-manifest", manifest=manifest, work=dest, seed=42),
+                             samples("val"), samples("test"))
+            run("fit", "--references", dest / "DevReferences.json")
+        else:
+            run("predict", "--specific-adapter", work / "Adapters/specific")
+            run("score", "--references", dest / "TestReferences.json", "--with-bertscore", "--bert", args.bert)
+            subprocess.run([sys.executable, REPO / "scripts/evaluation/statistical_analysis.py",
+                            "--cache-dir", dest, "--output-json", work / "Table4.json"], check=True)
     elif args.stage == "moa":
         from src.experiments import moa
 

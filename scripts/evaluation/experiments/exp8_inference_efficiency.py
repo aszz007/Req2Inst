@@ -11,7 +11,7 @@
 
 基准测试方法 (9种):
   CPU基线:  bm25, lsa, template
-  GPU方法:  zeroshot, lora_moe, lora_single, p_tuning, prompt_tuning, full_finetuning
+  GPU方法:  zeroshot, lora_moe, lora_single, p_tuning, prompt_tuning
 
 所有GPU方法统一使用FP16推理, 消除量化策略差异对延迟/显存对比的干扰。
 推荐在RTX 5090 (32GB VRAM) 上运行以确保FP16下所有方法均有充足显存。
@@ -80,7 +80,6 @@ COLOR_MAP = {
     'lora_single': '#ff9933',  # GPU方法 - 深橙色
     'p_tuning': '#d62728',  # 软提示方法 - 红色
     'prompt_tuning': '#e74c3c',  # 软提示方法 - 浅红色
-    'full_finetuning': '#9467bd',  # 全参数基线 - 紫色
 }
 
 
@@ -113,7 +112,6 @@ THROUGHPUT_BATCH = {
     'lora_single': 8,  # FP16 + LoRA adapter, 适中配置
     'p_tuning': 1,  # 必须为1 (位置敏感的软提示, padding导致嵌入对齐错位)
     'prompt_tuning': 1,  # 必须为1
-    'full_finetuning': 4,  # FP16 + 7类线性层adapter, 显存占用较高
 }
 
 METHOD_LABELS = {
@@ -125,18 +123,17 @@ METHOD_LABELS = {
     'lora_single': 'LoRA',
     'p_tuning': 'P-Tuning v2',
     'prompt_tuning': 'Prompt Tuning',
-    'full_finetuning': 'LoRA (Legacy High-Rank Proxy)',
 }
 
 CPU_METHODS = {'bm25', 'lsa', 'template'}
 GPU_METHODS = {'zeroshot', 'lora_moe', 'lora_single',
-               'p_tuning', 'prompt_tuning', 'full_finetuning'}
+               'p_tuning', 'prompt_tuning'}
 
 # 显示顺序: CPU基线在前, GPU方法在后
 METHOD_ORDER = [
     'bm25', 'lsa', 'template',
     'zeroshot', 'lora_moe', 'lora_single',
-    'p_tuning', 'prompt_tuning', 'full_finetuning',
+    'p_tuning', 'prompt_tuning',
 ]
 
 # 有序的方法列表, 与METHOD_ORDER保持一致
@@ -218,8 +215,6 @@ def _disk_size_mb(method, args):
             'p_tuning': path_cfg.PTUNING_CKPTS.get('text') if hasattr(path_cfg, 'PTUNING_CKPTS') else None,
             'prompt_tuning': path_cfg.PROMPT_TUNING_CKPTS.get('text') if hasattr(path_cfg,
                                                                                  'PROMPT_TUNING_CKPTS') else None,
-            'full_finetuning': path_cfg.FULL_FINETUNING_CKPTS.get('text') if hasattr(path_cfg,
-                                                                                     'FULL_FINETUNING_CKPTS') else None,
         }
         ckpt = ckpt_map.get(method)
         if ckpt is None:
@@ -341,7 +336,6 @@ def _benchmark_gpu_method(args, method, test_inputs, n_warmup, n_latency, n_thro
             'lora_single': lambda: str(getattr(path_cfg, 'LORA_SINGLE_CKPT', '')),
             'p_tuning': lambda: str(getattr(path_cfg, 'PTUNING_CKPTS', {}).get('text', '')),
             'prompt_tuning': lambda: str(getattr(path_cfg, 'PROMPT_TUNING_CKPTS', {}).get('text', '')),
-            'full_finetuning': lambda: str(getattr(path_cfg, 'FULL_FINETUNING_CKPTS', {}).get('text', '')),
         }
         ckpt_path = ckpt_map[method]()
         if not ckpt_path or not Path(ckpt_path).exists():
@@ -553,7 +547,7 @@ def plot_gpu_memory_comparison(results_by_method, test_mode=False):
     if soft_prompt & set(methods):
         legend_handles.append(plt.Rectangle((0, 0), 1, 1, color=COLOR_MAP['p_tuning']))
         legend_labels.append('Soft-Prompt Methods')
-    other_methods = {'zeroshot', 'lora_single', 'full_finetuning'}
+    other_methods = {'zeroshot', 'lora_single'}
     if other_methods & set(methods):
         legend_handles.append(plt.Rectangle((0, 0), 1, 1, color=COLOR_MAP['lora_single']))
         legend_labels.append('Other Methods')
@@ -1016,7 +1010,6 @@ def run(args):
                 'lora_single': str(getattr(path_cfg, 'LORA_SINGLE_CKPT', '')),
                 'p_tuning_text': str(getattr(path_cfg, 'PTUNING_CKPTS', {}).get('text', '')),
                 'prompt_tuning_text': str(getattr(path_cfg, 'PROMPT_TUNING_CKPTS', {}).get('text', '')),
-                'full_ft_text': str(getattr(path_cfg, 'FULL_FINETUNING_CKPTS', {}).get('text', '')),
             }
         except Exception:
             pass

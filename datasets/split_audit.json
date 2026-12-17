@@ -4,7 +4,7 @@
   "origins": 3431,
   "components": 1754,
   "mixed_components": 0,
-  "isolation_keys": 25506,
+  "isolation_keys": 25151,
   "leaked_isolation_keys": 0,
   "visual_test_rows": 250,
   "partitions": {
@@ -90,7 +90,7 @@
     }
   },
   "lineage_sha256": "40ec3890395ef35d9ea31630ee8f869c9cde85fe68341e9c1aa81596d9a81d02",
-  "notes": "Verified Union-Find source-isolated partition over 4,972 rows (3,431 origins, 1,754 connected components, 25,506 isolation keys, 0 cross-split leaks). Image combines 500 UI design screenshots (484 Design2Code + 16 captured webpages) and 500 MS COCO 2017 images; FlowChart provides 1,500 swimlane activity diagrams with matching PlantUML sources and canonical 5-field FlowChart JSON.",
+  "notes": "Verified Union-Find source-isolated partition over 4,972 rows (3,431 origins, 1,754 connected components, 25,151 isolation keys, 0 cross-split leaks). Image combines 500 UI design screenshots (484 Design2Code + 16 captured webpages) and 500 MS COCO 2017 images; FlowChart provides 1,500 swimlane activity diagrams with matching PlantUML sources and canonical 5-field FlowChart JSON.",
   "image_sources": {
     "design2code": 484,
     "webpage_capture": 16,

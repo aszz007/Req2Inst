@@ -15,7 +15,6 @@ import torch
 
 from config.settings import (
     ALL_LINEAR_TARGET_MODULES,
-    ATTENTION_TARGET_MODULES,
     get_lora_config,
     get_router_config,
     get_training_config,
@@ -366,14 +365,11 @@ class PublicRepoVerificationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_route([("text", 0.5), ("text", 0.5)])  # duplicate experts
 
-        # Verify logit fusion vs probability mixture produce distinct argmax on calibrated logits
         z1 = torch.tensor([[10.0, 9.0, 0.0]])
         z2 = torch.tensor([[0.0, 4.0, 5.0]])
         w = torch.tensor([[[0.5]], [[0.5]]])
         fused_logit = combine_scores([z1, z2], w, "logit")
-        fused_prob = combine_scores([z1, z2], w, "probability")
         self.assertEqual(int(fused_logit.argmax(-1).item()), 1)  # (9+4)/2=6.5 > (10+0)/2=5.0
-        self.assertEqual(int(fused_prob.argmax(-1).item()), 0)   # softmax(z1)[0] > softmax(z2)[2] tie-break
 
     def test_official_thresholds_and_mutually_exclusive_binary_f1(self):
         self.assertEqual(EvaluationThresholds.ROUGE_L_THRESHOLD, 0.5)
@@ -420,8 +416,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual((lora_bm.rank, lora_bm.alpha), (256, 512))
         lora_mid = get_lora_config("modality_id")
         self.assertEqual((lora_mid.rank, lora_mid.alpha), (64, 128))
-        lora_attn = get_lora_config("attention_only")
-        self.assertEqual(lora_attn.target_modules, list(ATTENTION_TARGET_MODULES))
 
         tcfg = get_training_config()
         self.assertEqual(tcfg.batch_size * tcfg.gradient_accumulation_steps, 16)
@@ -580,31 +574,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             dup_wide.append(dict(dup_wide[0]))
             with self.assertRaises(ValueError):
                 convert_wide_workbooks(dup_wide, mapping)
-
-    def test_artifact_manifest_schema(self):
-        manifest = json.loads((REPO_ROOT / "artifacts" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["release_tag"], "v1.0.0")
-        self.assertEqual(manifest["latest_release_tag"], "v1.0.2")
-        release_tags = {r["tag"] for r in manifest.get("releases", [])}
-        self.assertEqual(release_tags, {"v1.0.0", "v1.0.1", "v1.0.2"})
-        artifacts = manifest["artifacts"]
-        self.assertEqual(len(artifacts), 16)
-        v100_items = [a for a in artifacts if a.get("release_tag") == "v1.0.0"]
-        v101_items = [a for a in artifacts if a.get("release_tag") == "v1.0.1"]
-        v102_items = [a for a in artifacts if a.get("release_tag") == "v1.0.2"]
-        self.assertEqual(len(v100_items), 10)
-        self.assertEqual(len(v101_items), 5)
-        self.assertEqual(len(v102_items), 1)
-        self.assertEqual(v102_items[0]["artifact_name"], "caches-round1-bf16-matched-specific-8ep-routingdev.zip")
-        groups = {a["group"] for a in artifacts}
-        self.assertEqual(groups, {"caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical"})
-        for item in artifacts:
-            tag = item["release_tag"]
-            self.assertTrue(
-                item["download_url"].startswith(f"https://github.com/aszz007/Req2Inst/releases/download/{tag}/")
-            )
-            self.assertEqual(len(item["sha256"]), 64)
-            self.assertGreater(item["file_size"], 0)
 
     def test_manuscript_preprocessing_augmentation_and_rubric(self):
         from src.preprocessing.text_preprocessing import (

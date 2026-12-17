@@ -4,7 +4,7 @@
 功能：
   - 读取已保存的training_history.json文件
   - 重新生成训练曲线可视化
-  - 支持所有专家类型和微调方法（lora_moe, lora_single, p_tuning, prompt_tuning, full_finetuning）
+  - 支持所有专家类型和微调方法（lora_moe, lora_single, p_tuning, prompt_tuning）
   - 自动从路径推断方法名（如果training_history.json中未记录）
   - 无需重新训练
 
@@ -24,8 +24,6 @@
     │   └── general_expert.png
     ├── prompt_tuning/
     │   └── ...
-    └── full_finetuning/
-        └── ...
 
 用法：
   单文件模式：
@@ -235,8 +233,6 @@ def infer_method_from_path(history_path):
         return 'p_tuning'
     elif 'prompt_tuning' in path_str or 'prompt-tuning' in path_str:
         return 'prompt_tuning'
-    elif 'full_finetuning' in path_str or 'full-finetuning' in path_str:
-        return 'full_finetuning'
     else:
         return 'unknown'
 

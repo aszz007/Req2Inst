@@ -2,7 +2,6 @@
 
 import json
 
-from config.settings import get_inference_config
 from models.prompt_templates import (
     GeneralInstructionTemplate,
     ImageInstructionTemplate,
@@ -54,6 +53,7 @@ def records(part, expert, unified, tagged=False):
 
 
 def generation_config(lm):
+    from config.settings import get_inference_config
     cfg = get_inference_config()
     return lm._build_generation_config(
         cfg.max_new_tokens, cfg.temperature, cfg.top_p, cfg.top_k, cfg.repetition_penalty

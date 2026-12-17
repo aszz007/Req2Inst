@@ -1,24 +1,13 @@
-"""
-模型模块
-封装基础模型和LoRA-MoE系统
-"""
+"""Model wrappers are imported only when needed for inference."""
 
-# 导入语言模型
-from .language_model import (
-    LanguageModel,
-    InstructionGenerator,
-)
+__all__ = ['LanguageModel', 'InstructionGenerator', 'VisionModel']
 
-# 导入视觉模型
-from .vision_model import (
-    VisionModel,
-)
 
-__all__ = [
-    # 语言模型
-    'LanguageModel',
-    'InstructionGenerator',
-
-    # 视觉模型
-    'VisionModel',
-]
+def __getattr__(name):
+    if name == 'VisionModel':
+        from .vision_model import VisionModel
+        return VisionModel
+    if name in ('LanguageModel', 'InstructionGenerator'):
+        from . import language_model
+        return getattr(language_model, name)
+    raise AttributeError(name)
