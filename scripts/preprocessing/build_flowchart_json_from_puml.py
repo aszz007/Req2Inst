@@ -57,7 +57,6 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
         pending[:] = [{"from": node_id}]
         return node_id
 
-    loops = []
     for line in map(str.strip, source.splitlines()):
         if not line or line.startswith(("@", "skinparam ")):
             continue
@@ -77,18 +76,6 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
             emit("start", "Start")
         elif line == "stop":
             emit("end", "End")
-        elif line == "repeat":
-            loops.append((len(nodes), len(stack)))
-        elif line.startswith("repeat while"):
-            match = re.fullmatch(r"repeat while \((.+)\) is \(yes\) not \(no\)", line)
-            if not loops or not match:
-                raise ValueError("Invalid repeat condition")
-            first, depth = loops.pop()
-            if first >= len(nodes) or depth != len(stack):
-                raise ValueError("Invalid repeat body")
-            key = emit("decision", match.group(1))
-            edges.append({"from": key, "to": nodes[first]["id"], "type": "branch", "condition": "yes"})
-            pending[0]["condition"] = "no"
         elif line.startswith("if ("):
             match = re.fullmatch(r"if \((.*)\) then \(yes\)", line)
             if not match:
@@ -120,8 +107,6 @@ def parse_swimlane_puml(source: str, overall_description: str | None = None) -> 
         else:
             raise ValueError(f"Unsupported PlantUML line: {line}")
 
-    if loops:
-        raise ValueError("Unclosed repeat block")
     if stack:
         raise ValueError("Unclosed conditional block in PlantUML source")
 
