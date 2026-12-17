@@ -10,7 +10,7 @@ Configurations:
   - 1-shot  (1 run)
   - 3-shot  (1 run)
   - 5-shot  (3 runs: seed 42, 43, 44)
-  - LoRA-MoE fine-tuned text expert
+  - MLP Top-2 weighted logit ensemble
 
 Output: outputs/evaluations/experiments/exp6_fewshot_learning/
 """
@@ -145,37 +145,8 @@ def run_few_shot(n_shots, run_id, train_data, test_data, generator, args):
 
 
 def run_lora_moe(test_data, args):
-    """运行或加载LoRA-MoE文本专家推理结果（复用exp1/exp2缓存）。"""
-    cache_subdir = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe'
-    filename = 'text_predictions.json'
-    cached = load_predictions_cache(cache_subdir, filename)
-    if cached and not args.force_regenerate:
-        logger.info('LoRA-MoE: 从缓存加载')
-        return cached
-
-    logger.info('LoRA-MoE: 执行文本专家推理...')
-    from src.experts import TextExpert
-    expert = TextExpert(lora_path=None, use_4bit=False)
-    if not expert.load_model():
-        return None
-
-    inputs = [d['input'] for d in test_data]
-    references = [d['output'] for d in test_data]
-
-    if args.test_mode:
-        inputs, references = inputs[:10], references[:10]
-
-    try:
-        predictions = expert.batch_generate_instruction(inputs, batch_size=4)
-    finally:
-        expert.unload_model()
-
-    samples = [
-        {'index': i, 'input': inp, 'prediction': pred, 'reference': ref}
-        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references))
-    ]
-    save_predictions_cache(samples, 'lora_moe', 'text', {}, cache_subdir, filename)
-    return load_predictions_cache(cache_subdir, filename)
+    from src.experiments.ensemble import evaluate_text
+    return evaluate_text(test_data, args, path_cfg.OUTPUTS_DIR / 'inference_cache')
 
 
 def compute_runs_stats(run_metrics):
@@ -316,32 +287,25 @@ def run(args):
 
     # LoRA-MoE基线
     logger.info('\n=== LoRA-MoE（微调） ===')
-    lora_moe_cache_subdir = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe'
-    if getattr(args, 'only_missing', False) and _is_full_run_cache(
-            lora_moe_cache_subdir, 'text_predictions.json'):
-        logger.info('LoRA-MoE: cache exists, skipping (--only-missing)')
-        lora_rougeL = 0.0
-    else:
-        try:
-            cached = run_lora_moe(test_data, args)
-            if cached:
-                preds = [s['prediction'] for s in cached['samples']]
-                refs = [s['reference'] for s in cached['samples']]
-                m = compute_all_metrics(preds, refs, use_bertscore=not args.no_bertscore)
-                q = m.get('generation_quality', {})
-                b = m.get('binary_classification', {})
-                results['lora_moe'] = {
-                    'n_samples': len(preds),
-                    'generation_quality': q,
-                    'binary_classification': b,
-                }
-                lora_rougeL = q.get('rougeL', 0)
-                logger.info(f'LoRA-MoE: ROUGE-L={lora_rougeL:.4f} F1={b.get("f1_score", 0):.4f}')
-            else:
-                lora_rougeL = 0.0
-        except Exception as e:
-            logger.error(f'LoRA-MoE评估失败: {e}')
+    try:
+        cached = run_lora_moe(test_data, args)
+        if cached:
+            preds = [s['prediction'] for s in cached['samples']]
+            refs = [s['reference'] for s in cached['samples']]
+            m = compute_all_metrics(preds, refs, use_bertscore=not args.no_bertscore)
+            q = m.get('generation_quality', {})
+            b = m.get('binary_classification', {})
+            results['lora_moe'] = {
+                'n_samples': len(preds),
+                'generation_quality': q,
+                'binary_classification': b,
+            }
+            lora_rougeL = q.get('rougeL', 0)
+            logger.info(f'LoRA-MoE: ROUGE-L={lora_rougeL:.4f} F1={b.get("f1_score", 0):.4f}')
+        else:
             lora_rougeL = 0.0
+    except Exception as e:
+        raise RuntimeError('MLP ensemble evaluation failed') from e
 
     EXP_DIR.mkdir(parents=True, exist_ok=True)
     save_experiment_results(results, EXP_DIR, 'results.json')
@@ -372,6 +336,8 @@ def main():
     parser.add_argument('--only-missing', action='store_true',
                         help='Skip shot/run combos that already have a full-run cache. '
                              'Test-mode caches are treated as missing and re-run automatically.')
+    from src.experiments.ensemble import add_ensemble_args
+    add_ensemble_args(parser)
     args = parser.parse_args()
     if args.from_cache:
         args.force_regenerate = False

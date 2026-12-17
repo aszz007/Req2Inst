@@ -65,11 +65,11 @@ python scripts/evaluation/statistical_analysis.py \
 
 ## 4. Tier C — Full Training from Scratch (GPU)
 
-Train the four individual experts using the official framework defaults (`config/settings.py`: `r=64`, `alpha=128`, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16 + TF32`, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3` for Text/General and `4` for Image/FlowChart) on exact `datasets/splits.csv`:
+Train the four individual experts using the official framework defaults (`config/settings.py`: `r=64, alpha=128` for Text, Image and General, `r=96, alpha=192` for FlowChart, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16 + TF32`, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3` for Text/General and `4` for Image/FlowChart) on exact `datasets/splits.csv`:
 
 ```bash
 python scripts/training/lora_moe/train_all_experts.py --all
-# Or train a single expert with optional --lora-preset (conservative | budget_matched | modality_id | attention_only) or --use_4bit:
+# Or train a single expert with optional --lora-preset (conservative | budget_matched | modality_id | attention_only):
 python scripts/training/lora_moe/train_text_expert.py
 ```
 

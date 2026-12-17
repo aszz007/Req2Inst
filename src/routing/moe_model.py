@@ -93,7 +93,7 @@ class MoEModel:
         return GeneralInstructionTemplate.build_prompt(content)
 
     def _ensure_mlp_decoder(self):
-        """惰性初始化 MLP Router 与 WeightedOutputDecoder（FP16 输出级 Logit 融合）。"""
+        """惰性初始化 MLP Router 与 WeightedDecoder（FP16 输出级 Logit 融合）。"""
         if self._mlp_router is not None and self._weighted_decoder is not None:
             return self._mlp_router, self._weighted_decoder
 
@@ -103,73 +103,30 @@ class MoEModel:
                 f"(got {self.router_checkpoint}). Pass --router-checkpoint or use --routing-strategy hard."
             )
 
-        import torch
         from config.settings import get_path_config
-        from src.routing.learned_router import RouterMLP
-        from src.routing.weighted_output import WeightedOutputDecoder
+        from src.experiments.ensemble import runtime
 
-        path_cfg = get_path_config()
-        base_path = self.base_model_path or path_cfg.get_text_model_path()
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
-        dtype = torch.float16 if device == 'cuda' else torch.float32
-
-        adapter_paths = {}
-        for exp in ('text', 'image', 'flowchart', 'general'):
-            candidates = [
-                self.lora_weights_dir / f'{exp}_expert',
-                self.lora_weights_dir / exp,
-            ]
-            if exp == 'flowchart':
-                candidates.extend([self.lora_weights_dir / 'uml_expert', self.lora_weights_dir / 'uml'])
-            found = next((p for p in candidates if (p / 'adapter_config.json').is_file()), None)
-            if found is None:
-                raise FileNotFoundError(f"Adapter for expert '{exp}' not found under {self.lora_weights_dir}")
-            adapter_paths[exp] = found
-
-        decoder = WeightedOutputDecoder.from_pretrained(
-            base_path,
-            adapter_paths,
-            device=device,
-            dtype=dtype,
-        )
-        router = RouterMLP(input_dim=int(decoder.model.config.hidden_size), device=device)
-        if not router.load(self.router_checkpoint):
-            raise RuntimeError(f"Failed to load MLP router checkpoint: {self.router_checkpoint}")
-
+        router, decoder = runtime(self.base_model_path or get_path_config().get_text_model_path(),
+                                  self.lora_weights_dir, self.router_checkpoint)
         self._mlp_router = router
         self._weighted_decoder = decoder
         return router, decoder
 
     def _generate_via_mlp_routing(self, formatted_input: dict, **generation_kwargs) -> Dict:
         """论文 Section 3.3.2 & 4.4.6：样本级 MLP Router 路由 + Top-1 / Top-2 输出级 Logit 融合。"""
-        import numpy as np
+        from copy import copy
+        from src.experiments.ensemble import EXPERTS, route
 
         router, decoder = self._ensure_mlp_decoder()
         prompt = self._build_modality_prompt(formatted_input)
-        features = decoder.extract_features([prompt])
-        probs = router.predict_proba(features)[0]
-        expert_names = ['text', 'image', 'flowchart', 'general']
-        order = np.argsort(probs)[::-1]
-
-        if self.routing_strategy == 'top1':
-            selected = [(expert_names[int(order[0])], 1.0)]
-        elif self.routing_strategy == 'top2_equal':
-            selected = [(expert_names[int(order[0])], 0.5), (expert_names[int(order[1])], 0.5)]
-        else:  # top2_weighted (Output Ensemble)
-            w1, w2 = float(probs[int(order[0])]), float(probs[int(order[1])])
-            total = w1 + w2
-            selected = [
-                (expert_names[int(order[0])], w1 / total if total > 0 else 0.5),
-                (expert_names[int(order[1])], w2 / total if total > 0 else 0.5),
-            ]
-
-        max_new_tokens = int(generation_kwargs.get('max_new_tokens', 450))
-        output = decoder.generate(
-            prompt,
-            selected,
-            mode=self.fusion_mode,
-            max_new_tokens=max_new_tokens,
-        )
+        scores, routes = route([prompt], router, decoder, 1, self.routing_strategy)
+        selected, probs, expert_names = routes[0], scores[0], EXPERTS
+        if 'max_new_tokens' in generation_kwargs:
+            decoder = copy(decoder)
+            decoder.max_new_tokens = int(generation_kwargs['max_new_tokens'])
+            if decoder.max_new_tokens < 1:
+                raise ValueError('max_new_tokens must be positive')
+        output = decoder.generate([prompt], routes, batch_size=1, mode=self.fusion_mode)[0]
         primary = selected[0][0]
         self._mlp_stats['total_routings'] += 1
         self._mlp_stats['expert_usage_count'][primary] += 1

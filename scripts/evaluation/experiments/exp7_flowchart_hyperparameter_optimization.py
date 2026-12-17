@@ -1,28 +1,5 @@
 #!/usr/bin/env python3
-"""
-Experiment 7: FlowChart Expert LoRA Hyperparameter Optimization
-
-Motivation: Exp4 found text_r64_a128_d0.05 as the optimal config for Text Expert,
-and this was applied globally to all experts including FlowChart. However, FlowChart Expert
-showed no improvement or slight degradation compared to the original default.
-FlowChart data has distinct characteristics (avg 1063 tokens, highly structured
-relational JSON) that may actually prefer a lower-rank configuration with
-stronger regularisation.
-
-Research question: Is rank=64 truly optimal for FlowChart, or does FlowChart peak at a
-lower rank where generalisation matters more than raw capacity?
-
-Baseline: Reuses the existing lora_moe FlowChart checkpoint (trained at r64/a128/d0.05,
-the current LoRATrainer default after Exp4's global parameter transfer).
-
-CONFIGS design (12 configurations):
-  - (64, 128, 0.05) baseline — reuse LORA_MOE_CKPTS['flowchart'], NO retrain
-  - Sweep downward: r8, r16(×3 dropout), r32(×3 dropout) — test if FlowChart prefers lower rank
-  - Intermediate: r48 — does FlowChart peak between r32 and r64?
-  - Same-rank dropout ablation: r64 with d0.0 and d0.1
-  - Upper bound: r96 — does further capacity help FlowChart at all?
-
-Output: outputs/evaluations/experiments/exp7_flowchart_hyperparameters/
+"""Experiment 7. Select LoRA hyperparameters on validation data.
 """
 
 import sys
@@ -51,12 +28,11 @@ from src.utils.logger import get_logger
 logger = get_logger('experiments.exp7')
 
 path_cfg = get_path_config()
-CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp7'
-EXP_DIR   = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp7_flowchart_hyperparameters'
+CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp7' / 'validation'
+EXP_DIR   = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp7_flowchart_hyperparameters' / 'validation'
 
 # -------------------------------------------------------------------------
-# Baseline: the existing FlowChart checkpoint was trained with the post-Exp4
-# LoRATrainer defaults: rank=64, alpha=128, dropout=0.05.
+# Validation reference configuration.
 # -------------------------------------------------------------------------
 BASELINE_RANK    = 64
 BASELINE_ALPHA   = 128
@@ -67,7 +43,7 @@ BASELINE_DROPOUT = 0.05
 # Alpha = 2 × rank throughout (same scaling convention as Exp4)
 # -------------------------------------------------------------------------
 CONFIGS = [
-    (64, 128, 0.05),   # baseline — reuse LORA_MOE_CKPTS['flowchart'], NO retrain
+    (64, 128, 0.05),   # validation baseline
     (8,  16,  0.05),   # floor: minimum rank to bound the performance curve
     (16, 32,  0.0),
     (16, 32,  0.05),
@@ -86,22 +62,6 @@ CONFIGS = [
 # Helpers
 # =========================================================================
 
-def _is_full_run_cache(cache_dir, filename):
-    """Return True if a non-test-mode cache file exists for this config."""
-    import json as _json
-    filepath = Path(cache_dir) / filename
-    if not filepath.exists():
-        return False
-    try:
-        raw = _json.loads(filepath.read_text(encoding='utf-8'))
-        return not (
-            raw.get('test_mode', False)
-            or raw.get('metadata', {}).get('test_mode', False)
-        )
-    except Exception:
-        return False
-
-
 def _config_name(rank, alpha, dropout):
     return f'flowchart_r{rank}_a{alpha}_d{dropout}'
 
@@ -111,9 +71,7 @@ def _is_baseline(rank, alpha, dropout):
 
 
 def _get_ckpt_path(rank, alpha, dropout):
-    """Baseline reuses the production FlowChart ckpt; all others go to lora_moe_exp7/."""
-    if _is_baseline(rank, alpha, dropout):
-        return path_cfg.LORA_MOE_CKPTS['flowchart']
+    """Keep each search checkpoint separate from production adapters."""
     return path_cfg.CHECKPOINTS_DIR / 'lora_moe_exp7' / _config_name(rank, alpha, dropout)
 
 
@@ -125,14 +83,7 @@ def train_config(rank, alpha, dropout, args):
     """Train the LoRA config if its checkpoint does not yet exist."""
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
 
-    if _is_baseline(rank, alpha, dropout):
-        logger.info(
-            f'基线配置 ({BASELINE_RANK},{BASELINE_ALPHA},{BASELINE_DROPOUT}): '
-            f'复用已有检查点 {ckpt_path}'
-        )
-        return
-
-    if ckpt_path.exists() and not args.force_retrain:
+    if (ckpt_path / 'adapter_model.safetensors').is_file() and not args.force_retrain:
         logger.info(f'检查点已存在，跳过训练: {ckpt_path}')
         return
 
@@ -147,9 +98,8 @@ def train_config(rank, alpha, dropout, args):
         lora_alpha=alpha,
         lora_dropout=dropout,
     )
-    trainer.setup_model()
-    trainer.prepare_data()
-    trainer.train()
+    if not trainer.prepare_data() or not trainer.setup_model() or not trainer.train():
+        raise RuntimeError(f'Training failed for {ckpt_path}')
     logger.info(f'训练完成: {ckpt_path}')
 
 
@@ -157,7 +107,7 @@ def train_config(rank, alpha, dropout, args):
 # Inference
 # =========================================================================
 
-def run_inference(rank, alpha, dropout, test_data, args):
+def run_inference(rank, alpha, dropout, val_data, args):
     """
     Run inference for one config and cache the predictions.
     Returns the loaded cache dict, or None on failure.
@@ -168,15 +118,20 @@ def run_inference(rank, alpha, dropout, test_data, args):
       batch_size=2 as a safe default; reduce further if OOM occurs.
     """
     cfg_name = _config_name(rank, alpha, dropout)
-    filename = f'{cfg_name}_predictions.json'
+    filename = f'{cfg_name}_smoke.json' if args.test_mode else f'{cfg_name}_predictions.json'
 
-    cached = load_predictions_cache(CACHE_DIR, filename)
-    if cached and not args.force_regenerate:
+    rows = val_data[:10] if args.test_mode else val_data
+    cached = load_predictions_cache(CACHE_DIR, filename, expected_split='val',
+                                    expected_row_ids=[d['row_id'] for d in rows])
+    if cached and (args.only_missing or (not args.force_regenerate and not args.force_retrain)):
         logger.info(f'{cfg_name}: 从缓存加载')
         return cached
+    if args.from_cache:
+        raise FileNotFoundError(filename)
 
+    train_config(rank, alpha, dropout, args)
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
-    if not ckpt_path.exists():
+    if not (ckpt_path / 'adapter_model.safetensors').is_file():
         logger.warning(f'{cfg_name}: 检查点不存在 {ckpt_path}')
         return None
 
@@ -188,8 +143,8 @@ def run_inference(rank, alpha, dropout, test_data, args):
         logger.error(f'{cfg_name}: 模型加载失败')
         return None
 
-    inputs     = [d['input']  for d in test_data]
-    references = [d['output'] for d in test_data]
+    inputs     = [d['input']  for d in val_data]
+    references = [d['output'] for d in val_data]
 
     if args.test_mode:
         inputs, references = inputs[:10], references[:10]
@@ -205,13 +160,13 @@ def run_inference(rank, alpha, dropout, test_data, args):
         expert.unload_model()
 
     samples = [
-        {'index': i, 'input': inp, 'prediction': pred, 'reference': ref}
-        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references))
+        {'index': i, 'row_id': rows[i]['row_id'], 'input': inp, 'prediction': pred, 'reference': ref}
+        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references, strict=True))
     ]
     save_predictions_cache(
         samples, 'lora_moe_exp7', 'flowchart',
         {'rank': rank, 'alpha': alpha, 'dropout': dropout},
-        CACHE_DIR, filename
+        CACHE_DIR, filename, split="val"
     )
     return load_predictions_cache(CACHE_DIR, filename)
 
@@ -504,7 +459,7 @@ def run(args):
     logger.info('=' * 80)
     logger.info('实验7: FlowChart专家 LoRA超参数优化')
     logger.info(f'基线: rank={BASELINE_RANK}, alpha={BASELINE_ALPHA}, '
-                f'dropout={BASELINE_DROPOUT}  (复用 lora_moe FlowChart 检查点)')
+                f'dropout={BASELINE_DROPOUT}')
     logger.info(f'配置总数: {len(CONFIGS)}')
     logger.info('=' * 80)
 
@@ -512,13 +467,13 @@ def run(args):
     # unlike TextDatasetLoader.load_csv_files() (plural) used in exp4
     logger.info('加载FlowChart数据集...')
     all_data = FlowChartDatasetLoader().load_csv_file()
-    _, _, test_data = split_dataset_for_expert(all_data, 'flowchart')
-    logger.info(f'测试集样本数: {len(test_data)}')
+    _, val_data, _ = split_dataset_for_expert(all_data, 'flowchart')
+    logger.info(f'验证集样本数: {len(val_data)}')
 
     results = {
         'experiment': 'exp7_flowchart_hyperparameter_optimization',
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'test_mode': args.test_mode,
+        'test_mode': args.test_mode, 'split': 'val',
         'baseline': {
             'rank':    BASELINE_RANK,
             'alpha':   BASELINE_ALPHA,
@@ -533,21 +488,8 @@ def run(args):
         cfg_name = _config_name(rank, alpha, dropout)
         logger.info(f'\n--- 配置: {cfg_name} ---')
 
-        if getattr(args, 'only_missing', False) and _is_full_run_cache(
-                CACHE_DIR, f'{cfg_name}_predictions.json'):
-            logger.info(f'{cfg_name}: 缓存存在，跳过 (--only-missing)')
-            continue
-
-        # ---- Training ----
         try:
-            train_config(rank, alpha, dropout, args)
-        except Exception as e:
-            logger.error(f'{cfg_name}: 训练失败: {e}')
-            logger.error(traceback.format_exc())
-
-        # ---- Inference + Metrics ----
-        try:
-            cached = run_inference(rank, alpha, dropout, test_data, args)
+            cached = run_inference(rank, alpha, dropout, val_data, args)
             if cached is None:
                 logger.warning(f'{cfg_name}: 已跳过（推理失败或检查点缺失）')
                 continue

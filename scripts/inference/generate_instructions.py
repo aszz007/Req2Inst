@@ -89,7 +89,7 @@ Examples:
     parser.add_argument(
         '--vision-version',
         type=str,
-        default='qwen3',
+        default='blip2',
         choices=['qwen3', 'blip2'],
         help='Vision model backend for offline recognition (qwen3 = Qwen3-VL-8B for UI/FlowChart; blip2 = BLIP-2 for MS COCO images)'
     )
@@ -280,6 +280,13 @@ def load_text_input(file_path: Path) -> Dict:
     }
 
 
+def image_content(data):
+    if 'Description' in data:
+        return data['Description']
+    return {k: v for k, v in data.items() if k not in
+            ('file_path', 'file_name', 'timestamp', 'model_version', 'recognition_type')}
+
+
 def load_json_input(file_path: Path) -> Dict:
     """
     Load JSON input file (recognized results)
@@ -310,16 +317,16 @@ def load_json_input(file_path: Path) -> Dict:
 
     if parent_dir == "image":
         input_type = "image"
-        content = data.get("Description", "")
+        content = image_content(data)
     elif (parent_dir == "flowchart" or data.get("recognition_type") == "flowchart"
           or is_flowchart(data) or is_flowchart(parsed)):
         input_type = "flowchart"
         content = data if is_flowchart(data) else payload
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
-    elif 'Description' in data:
+    elif 'Description' in data or 'description' in data or data.get('recognition_type') == 'image':
         input_type = 'image'
-        content = data['Description']
+        content = image_content(data)
     else:
         input_type = 'general'
         content = json.dumps(data)
@@ -370,7 +377,7 @@ def load_recognition_results(json_file: Path, rec_type: str) -> List[Dict]:
 
         inputs.append({
             'type': rec_type,
-            'content': description,
+            'content': description if rec_type == 'flowchart' else image_content(result),
             'source_file': result.get('file_path', ''),
             'source_type': f'{rec_type}_recognition'
         })
@@ -461,7 +468,7 @@ def main():
         json_file = recognize_images(
             categorized_files['flowchart'],
             'flowchart',
-            args.vision_version
+            'qwen3'
         )
         if json_file and json_file.exists():
             recognized_inputs = load_recognition_results(json_file, 'flowchart')

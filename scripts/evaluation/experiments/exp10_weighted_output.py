@@ -24,17 +24,7 @@ BASE = ROOT / 'base_models/Qwen3-8B'
 ADAPTERS = ROOT / 'checkpoints/lora_moe'
 
 
-def _resolve_adapter_dir(adapters_root: Path, expert: str) -> Path:
-    """Resolve both public (`flowchart_expert`/`flowchart`) and archived (`uml_expert`/`uml`) adapter folders."""
-    candidates = [adapters_root / f'{expert}_expert', adapters_root / expert]
-    if expert == 'flowchart':
-        candidates.extend([adapters_root / 'uml_expert', adapters_root / 'uml'])
-    for cand in candidates:
-        if (cand / 'adapter_config.json').is_file():
-            return cand
-    raise FileNotFoundError(
-        f"Adapter for expert '{expert}' not found under {adapters_root} (checked {[c.name for c in candidates]})"
-    )
+from src.experiments.ensemble import _resolve_adapter_dir, load_decoder, top2_routes
 
 
 def digest(value):
@@ -165,27 +155,6 @@ def environment(args):
     }
 
 
-def load_decoder(args):
-    import torch
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    from src.routing.weighted_output import WeightedDecoder
-
-    if args.device == 'cuda' and not torch.cuda.is_available():
-        raise RuntimeError('CUDA requested but PyTorch cannot access it')
-    if args.device == 'cpu' and args.precision != 'fp32':
-        raise ValueError('CPU execution requires --precision fp32')
-    dtype = {'fp16': torch.float16, 'bf16': torch.bfloat16, 'fp32': torch.float32}[args.precision]
-    tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True, padding_side='left')
-    base = AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=dtype,
-                                                device_map={'': args.device})
-    model = PeftModel.from_pretrained(base, _resolve_adapter_dir(args.adapters, 'text'), adapter_name='text', local_files_only=True)
-    for expert in EXPERTS[1:]:
-        model.load_adapter(_resolve_adapter_dir(args.adapters, expert), adapter_name=expert, local_files_only=True)
-    return WeightedDecoder(model, tokenizer, args.max_prompt_tokens, args.max_new_tokens)
-
-
 def run_generation(args, decoder, rows, prompts, routes, name, binding, mode='logit'):
     """Persist complete shards, each bound to data, weights, routes and runtime settings."""
     selected = [prompts[row['id']] for row in rows]
@@ -214,19 +183,6 @@ def run_generation(args, decoder, rows, prompts, routes, name, binding, mode='lo
 
 def single(expert, rows):
     return [[(expert, 1.0)] for _ in rows]
-
-
-def top2_routes(probabilities, temperature=1.0):
-    """Rank once with stable expert ordering and normalize the selected pair."""
-    import numpy as np
-
-    routes = []
-    for scores in probabilities:
-        first, second = np.argsort(-scores, kind='stable')[:2].tolist()
-        ratio = (float(scores[second]) / float(scores[first])) ** (1 / temperature)
-        ratio = max(ratio, float(np.finfo(np.float32).tiny))
-        routes.append([(EXPERTS[first], 1 / (1 + ratio)), (EXPERTS[second], ratio / (1 + ratio))])
-    return routes
 
 
 def train_router(features, scores, n_train, seed, epochs):
@@ -284,7 +240,7 @@ def make_binding(args, manifest, prompts):
         'manifest_sha256': digest(manifest), 'prompt_sha256': digest(prompts), 'assets': model_assets(args),
         'precision': args.precision, 'max_prompt_tokens': args.max_prompt_tokens, 'max_new_tokens': args.max_new_tokens,
         'implementation': {path.name: file_digest(path) for path in (
-            Path(__file__).resolve(), ROOT / 'src/routing/weighted_output.py', ROOT / 'src/routing/learned_router.py',
+            Path(__file__).resolve(), ROOT / 'src/experiments/ensemble.py', ROOT / 'src/routing/weighted_output.py', ROOT / 'src/routing/learned_router.py',
         )},
     }
 
@@ -347,7 +303,8 @@ def predict(args, manifest, rows, prompts, binding, runtime, decoder):
     routing_seconds = perf_counter() - started
     chosen = fitted['selected']
     fusion_mode = args.fusion_mode if args.fusion_mode != 'auto' else chosen['mode']
-    fused = top2_routes(probabilities, chosen['temperature'])
+    temperature = chosen['temperature'] if args.fusion_mode == 'auto' else 1.0
+    fused = top2_routes(probabilities, temperature)
     equal_fused = equal_top2_routes(fused)
     methods = {
         'hard_by_domain': ([[('flowchart' if row['domain'] == 'uml' else row['domain'], 1.0)] for row in rows], 'logit'),
@@ -356,12 +313,19 @@ def predict(args, manifest, rows, prompts, binding, runtime, decoder):
         'equal_top2': (equal_fused, fusion_mode),
         'weighted_top2': (fused, fusion_mode),
     }
+    specific = None
+    if args.specific_adapter:
+        folder = args.specific_adapter
+        specific = {name: file_digest(folder / name)
+                    for name in ('adapter_config.json', 'adapter_model.safetensors')}
+        decoder.model.load_adapter(folder, adapter_name='specific', local_files_only=True)
+        methods['specific'] = (single('specific', rows), 'logit')
     outputs = {}
     for name, (routes, mode) in methods.items():
-        outputs[name] = run_generation(args, decoder, rows, prompts, routes, name, [binding, runtime], mode)
+        outputs[name] = run_generation(args, decoder, rows, prompts, routes, name, [binding, runtime, specific if name == 'specific' else None], mode)
     write_json(args.work / 'Predictions.json', {
         'purpose': manifest['purpose'], 'binding': binding, 'runtime': runtime, 'batch_size': args.batch_size,
-        'fit_sha256': digest(fitted), 'selected': chosen, 'routing_seconds': routing_seconds, 'outputs': outputs,
+        'specific_adapter': specific, 'fit_sha256': digest(fitted), 'selected': {'mode': fusion_mode, 'temperature': temperature}, 'routing_seconds': routing_seconds, 'outputs': outputs,
     })
 
 
@@ -389,7 +353,10 @@ def score_run(args):
         groups[row['group_id']].append(index)
         domains[row['domain']].append(index)
     per_method, summary = {}, {}
-    if set(predictions['outputs']) != {'hard_by_domain', 'general_only', 'learned_top1', 'equal_top2', 'weighted_top2'}:
+    expected = {'hard_by_domain', 'general_only', 'learned_top1', 'equal_top2', 'weighted_top2'}
+    if predictions.get('specific_adapter'):
+        expected.add('specific')
+    if set(predictions['outputs']) != expected:
         raise ValueError('Prediction artifact is missing a paired method')
     for name, outputs in predictions['outputs'].items():
         if [item['id'] for item in outputs] != ids:
@@ -537,6 +504,7 @@ def main():
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--references', type=Path)
     parser.add_argument('--base', type=Path, default=BASE)
+    parser.add_argument('--specific-adapter', type=Path, help='Task-specific single LoRA for paired Test scoring')
     parser.add_argument('--adapters', type=Path, default=ADAPTERS)
     parser.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
     parser.add_argument(
@@ -558,6 +526,8 @@ def main():
     parser.add_argument('--epochs', type=positive_int, default=40)
     parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
+    if args.specific_adapter and args.stage != 'predict':
+        parser.error('--specific-adapter applies to predict only')
     expects_refs = args.stage in ('fit', 'score')
     if expects_refs != (args.references is not None):
         parser.error('--references is required for fit and score only')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesize serial swimlane FlowCharts from topic vocabularies and public split IDs.
+"""Synthesize procedural swimlane FlowCharts from topic vocabularies and public split IDs.
 
 Run with --no-render for sources only. The full set has 30 groups of 75, 60
 or 15 diagrams. Only the group assignments and aggregate sizes are fixed.
@@ -573,6 +573,8 @@ def diagram_source(chart):
         if kind == "optional":
             lines.extend(["else (no)", "endif"])
 
+    # A complex workflow can revisit the first main action before proceeding.
+    retry = next((s for s in chart.steps if not s.kind and s.lane != AUX), None) if chart.level == "complex" else None
     for idx, lane in enumerate(chart.lanes):
         lines.append(f"|{escape(lane)}|")
         if idx == 0:
@@ -584,7 +586,11 @@ def diagram_source(chart):
             lines.append(f"if ({AUX_GATE}) then (yes)")
         for step in chart.steps:
             if step.lane == lane:
+                if step is retry:
+                    lines.append("repeat")
                 action(step.label, step.kind, step.co)
+                if step is retry:
+                    lines.append("repeat while (Retry required?) is (yes) not (no)")
                 for label, tag in sorted(step.refs, key=lambda r: r[1] == 'optional'):
                     action(label, tag, ref=True)
         if lane == AUX:
@@ -662,7 +668,7 @@ def build_dataset(output_dir, target_count=1500, seed=42, no_render=False, plant
                 main_steps=sum(not s.kind for s in chart.steps), decision_nodes=source.count("\nif ("),
                 required=source.count("<<required>>"), optional=source.count("<<optional>>"),
                 references=source.count("(ref)"), auxiliary=sum(s.lane == AUX for s in chart.steps),
-                loop_nodes=0, source_puml=path.relative_to(output).as_posix(),
+                loop_nodes=source.count("\nrepeat while ("), source_puml=path.relative_to(output).as_posix(),
                 output_png="", source_sha256=sha(path.read_bytes()), png_sha256=""))
         if not no_render:
             render_batch(folder, paths, plantuml_jar, java)
@@ -678,7 +684,7 @@ def build_dataset(output_dir, target_count=1500, seed=42, no_render=False, plant
                   total_created=len(manifest), per_domain=target_count // len(TOPICS),
                   complexity_per_domain=Counter(c.level for c in charts if c.topic == charts[0].topic),
                   splits=Counter(c.split for c in charts), png_rendered=not no_render,
-                  source_type="Synthetic serial swimlane workflows", domains=list(TOPICS), dpi=140)
+                  source_type="Synthetic procedural swimlane workflows", domains=list(TOPICS), dpi=140)
     (output / "generation_config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return manifest
 

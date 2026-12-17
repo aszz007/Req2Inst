@@ -122,7 +122,7 @@ class ZeroShotGenerator:
         Args:
             base_model_path: Path to Qwen3-8B weights directory.
                              If None, resolved from get_path_config().
-            use_4bit: Whether to load in 4-bit quantization.
+            use_4bit: Compatibility argument. Must be False.
             max_new_tokens: Override max_new_tokens for generation.  Defaults
                             to _BASELINE_MAX_NEW_TOKENS (200) so the base model
                             does not produce run-on explanations that degrade
@@ -257,9 +257,7 @@ class ZeroShotGenerator:
             input_type: 'text', 'image', or 'flowchart'.
             n_shots: Number of few-shot examples to prepend.
             examples: Example dicts with keys 'input' and 'output'.
-            batch_size: Number of prompts per GPU forward pass.  Defaults to 8
-                        which is well-suited for RTX 4090 with 4-bit
-                        quantization and short zero/few-shot prompts.
+            batch_size: Number of prompts per GPU forward pass.  Defaults to 8.
 
         Returns:
             List of generated instruction strings.

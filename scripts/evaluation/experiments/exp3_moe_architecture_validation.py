@@ -3,8 +3,8 @@
 Experiment 3: MoE Architecture Validation
 
 Validate the value of expert specialization by comparing:
-  1. MoE-4: Route each test set to matched expert (text->TextExpert, etc.)
-  2. MoE-3: No GeneralExpert - reroute general inputs to best matched expert
+  1. MoE-4: MLP Top-2 plus a separate hard-routing matrix
+  2. MoE-3: Mask General before selecting the Top-2 experts
   3. Single-model (lora_single): All inputs through one unified model
 
 Cross-domain analysis: evaluate each specialized expert on OTHER domains' test
@@ -63,7 +63,7 @@ def _load_test_data(expert_type):
     elif expert_type == 'flowchart':
         data = FlowChartDatasetLoader().load_csv_file()
     else:
-        data = GeneralDatasetLoader().load_all_data()
+        data = GeneralDatasetLoader(use_domain_templates=True).load_all_data()
     _, _, test_data = split_dataset_for_expert(data, expert_type)
     return test_data
 
@@ -134,46 +134,33 @@ def run_cross_domain(expert_type, eval_domain, test_data, args):
     return _run_or_load(cache_subdir, filename, _run, args)
 
 
-def run_general_via_text_expert(test_data, args):
-    """
-    MoE-3 degraded routing: run General test set through TextExpert.
+def compare_expert_pools(rows, args, use_bertscore):
+    from src.experiments.ensemble import Ensemble
 
-    MoE-3 removes GeneralExpert. When a general-type input arrives, the
-    router must fall back to the most semantically similar specialized expert.
-    TextExpert is the correct fallback because text samples constitute the
-    largest share (~39%) of the General training set. This function provides
-    the MoE-3 general-domain score by running General test data through the
-    TextExpert checkpoint, making the MoE-3 vs MoE-4 architecture comparison
-    a genuine empirical measurement rather than a placeholder.
-    """
-    cache_subdir = CACHE_DIR / 'exp3_moe3_general_via_text'
-    filename = 'general_via_text_predictions.json'
-
-    def _run():
-        expert = _get_expert('text')
-        if not expert.load_model():
-            return None
-        inputs = [d['input'] for d in (test_data[:10] if args.test_mode else test_data)]
-        refs = [d['output'] for d in (test_data[:10] if args.test_mode else test_data)]
-        try:
-            preds = expert.batch_generate_instruction(inputs, batch_size=4)
-        except Exception as e:
-            logger.error(f'MoE-3 general-via-text inference failed: {e}')
-            preds = [''] * len(inputs)
-        finally:
-            expert.unload_model()
-        samples = [
-            {'index': i, 'input': inp, 'prediction': p, 'reference': r}
-            for i, (inp, p, r) in enumerate(zip(inputs, preds, refs))
-        ]
-        save_predictions_cache(
-            samples, 'moe3_general_via_text', 'general',
-            {'expert': 'text', 'reason': 'MoE-3 degraded routing fallback'},
-            cache_subdir, filename
-        )
-        return load_predictions_cache(cache_subdir, filename)
-
-    return _run_or_load(cache_subdir, filename, _run, args)
+    if args.test_mode:
+        rows = rows[:10]
+    if not rows:
+        raise ValueError('General test partition is empty')
+    inputs = [row['input'] for row in rows]
+    domains = [row['domain'] for row in rows]
+    refs = [row['output'] for row in rows]
+    model = Ensemble(args)
+    scores = {}
+    try:
+        for size in (3, 4):
+            preds = model.batch_generate_instruction(inputs, domains=domains, include_general=size == 4)
+            samples = [dict(index=i, row_id=row['row_id'], input=row['input'], prediction=pred,
+                            reference=row['output']) for i, (row, pred) in enumerate(zip(rows, preds, strict=True))]
+            name = f'Multi-Expert-{size}'
+            save_predictions_cache(samples, name, 'general', {'router': str(args.router_checkpoint)},
+                                   CACHE_DIR / 'exp3_top2' / name,
+                                   'general_smoke.json' if args.test_mode else 'general_predictions.json')
+            metrics = compute_all_metrics(preds, refs, use_bertscore=use_bertscore)
+            scores[name] = dict(rougeL=metrics['generation_quality']['rougeL'],
+                                f1=metrics['binary_classification']['f1_score'], n=len(rows))
+    finally:
+        model.unload_model()
+    return scores
 
 
 def run_single_model(expert_type, test_data, args):
@@ -294,7 +281,6 @@ def run(args):
         'test_mode': args.test_mode,
         'matched_expert': {},
         'cross_domain': {},
-        'moe3_general_fallback': {},
         'single_model': {},
         'architecture_comparison': {},
     }
@@ -367,34 +353,9 @@ def run(args):
             except Exception as e:
                 logger.error(f'跨域 {expert_type}->>{eval_domain} 失败: {e}')
 
-    # 3. MoE-3: General测试集通过TextExpert（退化路由）
-    logger.info('\n--- MoE-3: General域退化路由（TextExpert）---')
-    moe3_general_rougeL = 0.0
-    moe3_general_f1 = 0.0
-    if 'general' in test_datasets:
-        if getattr(args, 'only_missing', False) and _is_full_run_cache(
-                CACHE_DIR / 'exp3_moe3_general_via_text', 'general_via_text_predictions.json'):
-            logger.info('--only-missing: 跳过 MoE-3 general退化路由（缓存已存在）')
-        else:
-            try:
-                cached = run_general_via_text_expert(test_datasets['general'], args)
-                m = _metrics_from_cache(cached, use_bertscore=use_bertscore)
-                q = m.get('generation_quality', {})
-                b = m.get('binary_classification', {})
-                moe3_general_rougeL = q.get('rougeL', 0)
-                moe3_general_f1 = b.get('f1_score', 0)
-                results['moe3_general_fallback'] = {
-                    'expert_used': 'text',
-                    'reason': 'MoE-3 degraded routing: text expert has largest share in general training set',
-                    'n_samples': len(cached['samples']) if cached else 0,
-                    'generation_quality': q,
-                    'binary_classification': b,
-                }
-                logger.info(f'MoE-3 general(via text): ROUGE-L={moe3_general_rougeL:.4f}')
-            except Exception as e:
-                logger.error(f'MoE-3 general退化路由失败: {e}')
+    arch_scores = compare_expert_pools(test_datasets['general'], args, use_bertscore)
 
-    # 4. 单模型（lora_single）在所有领域上的评估（含general，与MoE-4/MoE-3四域平均保持一致）
+    # 4. 单模型（lora_single）在所有领域上的评估（含 General）
     logger.info('\n--- 单模型（lora_single）---')
     single_rougeL_list = []
     single_f1_list = []
@@ -421,50 +382,17 @@ def run(args):
         except Exception as e:
             logger.error(f'单模型 {et} 失败: {e}')
 
-    # MoE-4: text/image/flowchart匹配 + general匹配，四域平均
-    # general匹配分复用exp2的lora_moe/general缓存
-    moe4_general_rougeL = 0.0
-    moe4_general_f1 = 0.0
-    if 'general' in test_datasets:
-        try:
-            cached_general = load_predictions_cache(CACHE_DIR / 'lora_moe', 'general_predictions.json')
-            if cached_general:
-                m = _metrics_from_cache(cached_general, use_bertscore=use_bertscore)
-                moe4_general_rougeL = m.get('generation_quality', {}).get('rougeL', 0)
-                moe4_general_f1 = m.get('binary_classification', {}).get('f1_score', 0)
-                logger.info(f'Multi-Expert-4 (Hard) general(matched): ROUGE-L={moe4_general_rougeL:.4f}')
-            else:
-                logger.warning('lora_moe/general缓存未找到，MoE-4 general分设为0')
-        except Exception as e:
-            logger.error(f'加载lora_moe general缓存失败: {e}')
-
-    moe4_all_rougeL = list(matched_rougeL.values()) + [moe4_general_rougeL]
-    moe4_all_f1 = list(matched_f1.values()) + [moe4_general_f1]
-    moe4_rougeL = np.mean(moe4_all_rougeL) if moe4_all_rougeL else 0
-    moe4_f1 = np.mean(moe4_all_f1) if moe4_all_f1 else 0
-
-    # MoE-3: text/image/flowchart匹配 + general通过TextExpert退化路由，四域平均
-    moe3_all_rougeL = list(matched_rougeL.values()) + [moe3_general_rougeL]
-    moe3_all_f1 = list(matched_f1.values()) + [moe3_general_f1]
-    moe3_rougeL = np.mean(moe3_all_rougeL) if moe3_all_rougeL else 0
-    moe3_f1 = np.mean(moe3_all_f1) if moe3_all_f1 else 0
-
-    single_rougeL = np.mean(single_rougeL_list) if single_rougeL_list else 0
-    single_f1 = np.mean(single_f1_list) if single_f1_list else 0
-
-    arch_scores = {
-        'Multi-Expert-4 (Hard)': {'rougeL': moe4_rougeL, 'f1': moe4_f1},
-        'Multi-Expert-3': {
-            'rougeL': moe3_rougeL,
-            'f1': moe3_f1,
-            'note': 'Three-expert ablation without the General expert (General test routed to TextExpert fallback).'
-        },
-        'LoRA (Unified)': {'rougeL': single_rougeL, 'f1': single_f1},
-    }
+    # Compare all systems on exactly the same General partition.
+    general = results['single_model'].get('general')
+    if general and general['n_samples'] == arch_scores['Multi-Expert-4']['n']:
+        arch_scores['LoRA (Unified)'] = {
+            'rougeL': general['generation_quality']['rougeL'],
+            'f1': general['binary_classification']['f1_score'],
+        }
     results['architecture_comparison'] = arch_scores
 
     routing_stats = {et: len(test_datasets.get(et, [])) for et in SPECIALIZED_TYPES + ['general']}
-    routing_stats['total'] = sum(routing_stats.values())
+    routing_stats['total'] = routing_stats['general']
     results['routing_statistics'] = routing_stats
 
     EXP_DIR.mkdir(parents=True, exist_ok=True)
@@ -496,6 +424,8 @@ def main():
     parser.add_argument('--only-missing', action='store_true',
                         help='Skip combinations that already have a full-run cache. '
                              'Test-mode caches are treated as missing and re-run automatically.')
+    from src.experiments.ensemble import add_ensemble_args
+    add_ensemble_args(parser)
     args = parser.parse_args()
     if args.from_cache:
         args.force_regenerate = False

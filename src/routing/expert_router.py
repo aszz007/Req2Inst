@@ -76,7 +76,7 @@ class ExpertRouter:
         - flowchart_expert: 1个
         - general_expert: 1个
 
-        重要：所有Expert都基于Qwen-7B-Chat训练，在qwen_text环境执行
+        重要：所有Expert都基于Qwen3-8B 训练
         """
         registry = {
             'text': [],
@@ -89,7 +89,7 @@ class ExpertRouter:
         registry['text'].append(ExpertConfig(
             name='text_expert',
             expert_type='text',
-            model_version='qwen-7b',
+            model_version='qwen3_8b',
             dataset_variant=None,
             path=str(self.lora_weights_dir / 'text_expert'),
             is_default=True
@@ -99,7 +99,7 @@ class ExpertRouter:
         registry['image'].append(ExpertConfig(
             name='image_expert',
             expert_type='image',
-            model_version='qwen-7b',
+            model_version='qwen3_8b',
             dataset_variant=None,
             path=str(self.lora_weights_dir / 'image_expert'),
             is_default=True
@@ -109,7 +109,7 @@ class ExpertRouter:
         registry['flowchart'].append(ExpertConfig(
             name='flowchart_expert',
             expert_type='flowchart',
-            model_version='qwen-7b',
+            model_version='qwen3_8b',
             dataset_variant=None,
             path=str(self.lora_weights_dir / 'flowchart_expert'),
             is_default=True
@@ -119,7 +119,7 @@ class ExpertRouter:
         registry['general'].append(ExpertConfig(
             name='general_expert',
             expert_type='general',
-            model_version='qwen-7b',
+            model_version='qwen3_8b',
             dataset_variant=None,
             path=str(self.lora_weights_dir / 'general_expert'),
             is_default=True

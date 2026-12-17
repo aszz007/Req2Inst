@@ -190,7 +190,7 @@ class PathConfig:
         self.CHECKPOINTS_DIR = self.PROJECT_ROOT / "checkpoints"
 
         # LoRA-MoE方法（主要方法）
-        # 所有专家均使用exp4超参数搜索得到的最优配置 (r64, alpha128, dropout0.05)
+        # Text/Image/General r64, FlowChart r96
         self.LORA_MOE_CKPTS = {
             'text': self.CHECKPOINTS_DIR / "lora_moe" / "text_expert",
             'image': self.CHECKPOINTS_DIR / "lora_moe" / "image_expert",
@@ -436,7 +436,7 @@ class LoRAConfig:
 
     @classmethod
     def get_attention_only_config(cls, rank: int = 64, alpha: int = 128, dropout: float = 0.05):
-        """4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj；对应论文 Section 3.3.2 及归档权重）"""
+        """4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj）"""
         return cls(rank=rank, alpha=alpha, dropout=dropout, target_modules=list(ATTENTION_TARGET_MODULES))
 
     @classmethod

@@ -172,34 +172,8 @@ def run_zeroshot(test_data, args):
 
 
 def run_lora_moe(test_data, args):
-    cache_path = CACHE_DIR / 'lora_moe' / 'text_predictions.json'
-    cached = load_predictions_cache(cache_path.parent, cache_path.name)
-    if cached and not args.force_regenerate:
-        logger.info('LoRA-MoE: 从缓存加载')
-        return cached
-
-    logger.info('LoRA-MoE: 加载文本专家并生成...')
-    from src.experts import TextExpert
-
-    inputs = [d['input'] for d in test_data]
-    references = [d['output'] for d in test_data]
-
-    if args.test_mode:
-        inputs, references = inputs[:10], references[:10]
-
-    expert = TextExpert(lora_path=None, use_4bit=False)
-    if not expert.load_model():
-        logger.error('LoRA-MoE文本专家加载失败')
-        return None
-
-    try:
-        predictions = expert.batch_generate_instruction(inputs, batch_size=8)
-    finally:
-        expert.unload_model()
-
-    samples = _make_samples(inputs, predictions, references)
-    save_predictions_cache(samples, 'lora_moe', 'text', {}, cache_path.parent, cache_path.name)
-    return load_predictions_cache(cache_path.parent, cache_path.name)
+    from src.experiments.ensemble import evaluate_text
+    return evaluate_text(test_data, args, path_cfg.OUTPUTS_DIR / 'inference_cache')
 
 
 def plot_comparison(metrics_by_method, exp_dir, test_mode=False):
@@ -302,7 +276,6 @@ def run(args):
         'lsa':      (CACHE_DIR / 'baselines', 'lsa_text_predictions.json'),
         'template': (CACHE_DIR / 'baselines', 'template_text_predictions.json'),
         'zeroshot': (CACHE_DIR / 'baselines', 'zeroshot_text_predictions.json'),
-        'lora_moe': (CACHE_DIR / 'lora_moe',  'text_predictions.json'),
     }
 
     if getattr(args, 'include_api_baselines', False):
@@ -332,7 +305,7 @@ def run(args):
 
     for method, runner in method_runners.items():
         logger.info(f'\n--- 执行方法: {method} ---')
-        if getattr(args, 'only_missing', False):
+        if method != 'lora_moe' and getattr(args, 'only_missing', False):
             cache_dir_m, cache_file_m = method_cache_paths[method]
             if _is_full_run_cache(cache_dir_m, cache_file_m):
                 logger.info(f'{method}: cache exists, skipping (--only-missing)')
@@ -414,6 +387,8 @@ def main():
     parser.add_argument('--only-missing', action='store_true',
                         help='Skip methods that already have a full-run cache. '
                              'Test-mode caches are treated as missing and re-run automatically.')
+    from src.experiments.ensemble import add_ensemble_args
+    add_ensemble_args(parser)
     args = parser.parse_args()
 
     if args.from_cache:

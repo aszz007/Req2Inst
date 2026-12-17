@@ -50,12 +50,12 @@ class LoRATrainer(BaseTrainer):
                  lora_alpha: Optional[int] = None,
                  lora_dropout: Optional[float] = None,
                  target_modules: Optional[List[str]] = None,
-                 lora_preset: str = 'conservative',
+                 lora_preset: Optional[str] = None,
                  effective_batch_size: Optional[int] = None,
                  use_domain_templates: bool = False):
         """
         初始化LoRA训练器（默认参数读取自 config/settings.py，严格对齐论文 Table 1：
-        r=64, alpha=128, dropout=0.05, 全线性层, 有效 batch=16, BF16+TF32, max_epochs=10）。
+        r=64, alpha=128（FlowChart r=96, alpha=192）, dropout=0.05, 全线性层, 有效 batch=16, BF16+TF32, max_epochs=10）。
         """
         super().__init__(
             expert_type=expert_type,
@@ -68,7 +68,7 @@ class LoRATrainer(BaseTrainer):
         )
 
         self.use_4bit = use_4bit
-        self.lora_cfg = get_lora_config(lora_preset)
+        self.lora_cfg = get_lora_config(lora_preset or ('flowchart' if expert_type == 'flowchart' else 'conservative'))
 
         # LoRA超参数：优先使用显式参数，否则从 LoRAConfig 真实透传
         self.lora_rank = int(lora_rank) if lora_rank is not None else self.lora_cfg.rank

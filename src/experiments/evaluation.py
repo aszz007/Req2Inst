@@ -5,7 +5,6 @@ from hashlib import sha256
 from itertools import combinations
 
 import numpy as np
-from rouge_score.rouge_scorer import RougeScorer
 from scipy.stats import ttest_1samp
 
 from .data import EXPERTS, atomic, read, references
@@ -113,6 +112,7 @@ def check(path, row):
 
 
 def assemble(work, rows, ref):
+    from rouge_score.rouge_scorer import RougeScorer
     scorer = RougeScorer(["rougeL"], use_stemmer=False)
 
     def score(r, txt):
@@ -232,6 +232,7 @@ def metrics(work, rows, refs, bert_path):
 
     from src.utils.enhanced_metrics import EnhancedMetrics, EvaluationThresholds
 
+    from rouge_score.rouge_scorer import RougeScorer
     no_stem = RougeScorer(["rougeL"], use_stemmer=False)
     stem = RougeScorer(["rougeL"], use_stemmer=True)
     fmt_checker = EnhancedMetrics(use_bertscore=False)

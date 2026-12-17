@@ -14,19 +14,19 @@ Expert清单(共4个):
 
 使用方法:
   # 测试模式(快速验证流程,每个Expert仅训练1个epoch)
-  python scripts/training/train_all_experts.py --test
+  python scripts/training/lora_moe/train_all_experts.py --test
 
   # 完整训练模式(训练所有4个Expert)
-  python scripts/training/train_all_experts.py --all
+  python scripts/training/lora_moe/train_all_experts.py --all
 
   # 训练特定Expert
-  python scripts/training/train_all_experts.py --expert text
-  python scripts/training/train_all_experts.py --expert image
-  python scripts/training/train_all_experts.py --expert flowchart
-  python scripts/training/train_all_experts.py --expert general
+  python scripts/training/lora_moe/train_all_experts.py --expert text
+  python scripts/training/lora_moe/train_all_experts.py --expert image
+  python scripts/training/lora_moe/train_all_experts.py --expert flowchart
+  python scripts/training/lora_moe/train_all_experts.py --expert general
 
   # 从某个任务继续(例如从任务2开始)
-  python scripts/training/train_all_experts.py --all --resume-from 2
+  python scripts/training/lora_moe/train_all_experts.py --all --resume-from 2
 
 作者:Training System
 日期:2025-02-13
@@ -42,7 +42,7 @@ from datetime import datetime
 from typing import List, Dict
 
 # 项目根目录
-PROJECT_ROOT = Path(__file__).parent.parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Colors:
@@ -85,7 +85,7 @@ class TrainingTask:
         self.task_id = task_id
         self.expert_type = expert_type  # 'flowchart', 'general'
         self.description = description
-        self.script_path = PROJECT_ROOT / 'training' / 'lora_moe' / f'train_{expert_type}_expert.py'
+        self.script_path = PROJECT_ROOT / 'scripts' / 'training' / 'lora_moe' / f'train_{expert_type}_expert.py'
 
     def get_command(self, test_mode: bool = False) -> List[str]:
         """生成训练命令"""
@@ -94,7 +94,7 @@ class TrainingTask:
             str(self.script_path)
         ]
 
-        # 默认遵循论文 Table 1 配置（BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）；
+        # 默认遵循论文 Table 1 配置（BF16+TF32, r=64，FlowChart r=96, 全线性层, 有效batch=16, max 10轮）；
 
         return cmd
 
@@ -104,7 +104,7 @@ class TrainingTask:
         if test_mode:
             # 测试模式:1个epoch
             env_vars['TRAIN_EPOCHS'] = '1'
-            # batch_size由expert_trainer根据量化情况自动设置
+            # 训练器按专家设置微批量与梯度累积
         return env_vars
 
     def __str__(self):

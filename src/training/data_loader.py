@@ -764,7 +764,7 @@ class GeneralDatasetLoader:
         """
         self.use_domain_templates = use_domain_templates
         logger.info(f"初始化GeneralDatasetLoader - 将加载text + image + flowchart数据")
-        logger.info(f"模板模式: {'各领域专用模板 (lora_single)' if use_domain_templates else '通用模板 (general_expert)'}")
+        logger.info(f"模板模式: {'各领域专用模板 (Task-Specific / Multi-Expert)' if use_domain_templates else '通用模板 (Unified)'}")
 
     def load_all_data(self) -> List[Dict]:
         """

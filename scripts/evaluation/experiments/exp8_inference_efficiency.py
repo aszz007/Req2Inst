@@ -207,11 +207,13 @@ def _gpu_current_mb():
 # Adapter / 索引磁盘大小
 # ---------------------------------------------------------------------------
 
-def _disk_size_mb(method):
-    """返回指定方法 (text expert) 的adapter/索引磁盘大小 (MB)."""
+def _disk_size_mb(method, args):
+    """返回指定方法的权重或索引磁盘大小 (MB)."""
+    if method == 'lora_moe':
+        from src.experiments.ensemble import adapter_files
+        return sum(p.stat().st_size for p in adapter_files(args)) / (1024 ** 2)
     try:
         ckpt_map = {
-            'lora_moe': path_cfg.LORA_MOE_CKPTS.get('text'),
             'lora_single': getattr(path_cfg, 'LORA_SINGLE_CKPT', None),
             'p_tuning': path_cfg.PTUNING_CKPTS.get('text') if hasattr(path_cfg, 'PTUNING_CKPTS') else None,
             'prompt_tuning': path_cfg.PROMPT_TUNING_CKPTS.get('text') if hasattr(path_cfg,
@@ -303,7 +305,7 @@ def _infer_batch(gen_obj, inputs, method, batch_size):
         return gen_obj.batch_generate_instruction(inputs, batch_size=batch_size)
 
 
-def _benchmark_gpu_method(method, test_inputs, n_warmup, n_latency, n_throughput):
+def _benchmark_gpu_method(args, method, test_inputs, n_warmup, n_latency, n_throughput):
     """基准测试GPU方法 (zero-shot / LoRA变体 / P-tuning等).
 
     所有GPU方法统一使用FP16推理, 确保公平对比。
@@ -324,11 +326,18 @@ def _benchmark_gpu_method(method, test_inputs, n_warmup, n_latency, n_throughput
             logger.error(f'{method}: 模型加载失败')
             return None, None, None
         load_time = time.perf_counter() - t0
+    elif method == 'lora_moe':
+        from src.experiments.ensemble import Ensemble
+        _clear_gpu()
+        _gpu_sync()
+        t0 = time.perf_counter()
+        gen = Ensemble(args)
+        _gpu_sync()
+        load_time = time.perf_counter() - t0
     else:
-        # 所有其他GPU方法使用Expert类
+        # Other adapters
         from src.experts import TextExpert
         ckpt_map = {
-            'lora_moe': lambda: str(path_cfg.LORA_MOE_CKPTS['text']),
             'lora_single': lambda: str(getattr(path_cfg, 'LORA_SINGLE_CKPT', '')),
             'p_tuning': lambda: str(getattr(path_cfg, 'PTUNING_CKPTS', {}).get('text', '')),
             'prompt_tuning': lambda: str(getattr(path_cfg, 'PROMPT_TUNING_CKPTS', {}).get('text', '')),
@@ -860,7 +869,7 @@ def run(args):
                 peak_mem = 0.0
             elif method in GPU_METHODS:
                 load_time, latencies, tp_info, out_lens = _benchmark_gpu_method(
-                    method, test_inputs, n_warmup, n_latency, n_throughput
+                    args, method, test_inputs, n_warmup, n_latency, n_throughput
                 )
                 if load_time is None:
                     logger.warning(f'{method}: 跳过 (模型加载失败)')
@@ -872,7 +881,7 @@ def run(args):
                 continue
 
             latencies_arr = np.array(latencies) if latencies else np.array([0])
-            adapter_mb = _disk_size_mb(method)
+            adapter_mb = _disk_size_mb(method, args)
 
             # 保存原始延迟数据
             latencies_dict[method] = latencies if latencies else []
@@ -1003,7 +1012,7 @@ def run(args):
         }
         try:
             diag['checkpoint_paths'] = {
-                'lora_moe_text': str(path_cfg.LORA_MOE_CKPTS.get('text', '')),
+                'adapters': str(args.adapters_dir), 'router': str(args.router_checkpoint),
                 'lora_single': str(getattr(path_cfg, 'LORA_SINGLE_CKPT', '')),
                 'p_tuning_text': str(getattr(path_cfg, 'PTUNING_CKPTS', {}).get('text', '')),
                 'prompt_tuning_text': str(getattr(path_cfg, 'PROMPT_TUNING_CKPTS', {}).get('text', '')),
@@ -1081,6 +1090,8 @@ def main():
                         help=f'覆盖延迟测量样本数 (默认: {N_LATENCY})')
     parser.add_argument('--n-throughput', type=int, default=None,
                         help=f'覆盖吞吐测量样本数 (默认: {N_THROUGHPUT})')
+    from src.experiments.ensemble import add_ensemble_args
+    add_ensemble_args(parser)
     args = parser.parse_args()
     if args.n_latency is not None:
         N_LATENCY = args.n_latency

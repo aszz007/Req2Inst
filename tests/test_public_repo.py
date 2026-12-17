@@ -445,6 +445,7 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual(mb * ga, 16)
         self.assertEqual(trainer._get_early_stopping_patience(), 3)
         fc_trainer = LoRATrainer(expert_type="flowchart")
+        self.assertEqual((fc_trainer.lora_rank, fc_trainer.lora_alpha), (96, 192))
         self.assertEqual(fc_trainer._get_early_stopping_patience(), 4)
         self.assertEqual(fc_trainer._get_batch_config()[0] * fc_trainer._get_batch_config()[1], 16)
 

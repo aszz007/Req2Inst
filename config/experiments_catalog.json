@@ -85,6 +85,8 @@
       "base_llm": "Qwen/Qwen3-8B",
       "lora": {
         "rank": 64,
+        "flowchart_rank": 96,
+        "flowchart_alpha": 192,
         "alpha": 128,
         "dropout": 0.05,
         "target_modules": [

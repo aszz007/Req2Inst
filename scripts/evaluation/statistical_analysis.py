@@ -7,9 +7,9 @@ Computes per-domain and pooled paired ROUGE-L differences with:
   - CR1 cluster-robust two-sided t-test p-value (when groups >= 5)
   - Family-wise Holm-Bonferroni adjusted p-values
 
-Works directly on released per-sample caches for:
+Supported paired inputs:
   - `revision_v4` : Round 2 NF4 independent test set (497 rows, 182 source groups)
-  - `round1_bf16` : Round 1 BF16 RoutingDev cohort (497 rows, 267 source groups)
+  - table4 : weighted_top2 and specific scored together on the fixed Test partition
   - `legacy_exp2` : Historical Exp2 paired caches (`lora_moe` vs `lora_single`, n=248/100/150/498)
 """
 
@@ -21,7 +21,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from rouge_score.rouge_scorer import RougeScorer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -48,17 +47,45 @@ def run_revision_v4_stats(cache_dir: Path, contrasts: list[tuple[str, str]]) -> 
                     raise FileNotFoundError(f"Missing per-sample metrics cache for arm '{arm}': {p}")
                 metrics_cache[arm] = json.loads(p.read_text(encoding="utf-8"))
 
+    return compare(meta, metrics_cache, contrasts, "revision_v4_nf4")
+
+
+def run_table4(folder):
+    import csv
+    from scripts.evaluation.experiments.exp10_weighted_output import file_digest
+
+    report = json.loads((folder / "Scores.json").read_text(encoding="utf-8"))
+    if report["purpose"] != "evaluation" or report["selected"] != {"mode": "logit", "temperature": 1.0}:
+        raise ValueError("Table 4 requires the standard weighted logit evaluation")
+    if report["predictions_sha256"] != file_digest(folder / "Predictions.json"):
+        raise ValueError("Scores and predictions belong to different runs")
+    with (REPO_ROOT / "datasets/splits.csv").open(encoding="utf-8-sig") as stream:
+        meta = {r["row_id"]: (r["domain"], r["group_id"]) for r in csv.DictReader(stream)
+                if r["split"] == "test"}
+    pair = ("weighted_top2", "specific")
+    metrics = {}
+    for arm in pair:
+        rows = report["per_method"].get(arm, [])
+        metrics[arm] = {r["id"]: {"rouge": r["rougeL"]} for r in rows}
+        if len(rows) != len(meta) or set(metrics[arm]) != set(meta):
+            raise ValueError(f"Expected one score per Test ID for {arm}. Predict with --specific-adapter and score again.")
+    return compare(meta, metrics, [pair], "table4")
+
+
+def compare(meta, metrics_cache, contrasts, suite):
     rows_out = []
     for arm_a, arm_b in contrasts:
         ma, mb = metrics_cache[arm_a], metrics_cache[arm_b]
-        common_ids = sorted(set(ma) & set(mb))
+        if set(ma) != set(meta) or set(mb) != set(meta):
+            raise ValueError(f"Incomplete paired IDs for {arm_a} and {arm_b}")
+        common_ids = sorted(meta)
         for d_key, d_label in DOMAIN_LABELS:
             rids = [rid for rid in common_ids if d_key == "general" or meta[rid][0] == d_key]
             if not rids:
                 continue
             diffs = [float(ma[rid]["rouge"]) - float(mb[rid]["rouge"]) for rid in rids]
             groups = [meta[rid][1] for rid in rids]
-            res = paired(diffs, groups, key=f"v4:{d_label}:{arm_a}:{arm_b}")
+            res = paired(diffs, groups, key=f"{suite}:{d_label}:{arm_a}:{arm_b}")
             wins = sum(1 for x in diffs if x > 1e-12)
             losses = sum(1 for x in diffs if x < -1e-12)
             ties = len(diffs) - wins - losses
@@ -83,7 +110,7 @@ def run_revision_v4_stats(cache_dir: Path, contrasts: list[tuple[str, str]]) -> 
     for idx, r in enumerate(cluster_sorted):
         last = max(last, min(1.0, r["cluster_p"] * (len(cluster_sorted) - idx)))
         r["cluster_holm_p"] = last
-    return {"suite": "revision_v4_nf4", "contrasts": rows_out}
+    return {"suite": suite, "contrasts": rows_out}
 
 
 def run_legacy_exp2_stats(cache_dir: Path) -> dict:
@@ -91,6 +118,7 @@ def run_legacy_exp2_stats(cache_dir: Path) -> dict:
     ic = cache_dir / "inference_cache"
     if not ic.is_dir():
         ic = cache_dir
+    from rouge_score.rouge_scorer import RougeScorer
     scorer = RougeScorer(["rougeL"], use_stemmer=False)
     rows_out = []
     for d_file, d_label in (("text", "Text"), ("image", "Image"), ("uml", "FlowChart"), ("general", "General")):
@@ -133,18 +161,22 @@ def _fmt_p(v: float | None) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=("revision_v4", "legacy_exp2"), required=True)
+    parser.add_argument("--suite", choices=("table4", "revision_v4", "legacy_exp2"), default="table4")
     parser.add_argument("--cache-dir", type=Path, required=True)
     parser.add_argument(
         "--contrast",
         action="append",
         default=[],
-        help="Pair of arms 'ArmA:ArmB' (repeatable, RevisionV4 only). Defaults to primary paper contrasts.",
+        help="Pair of arms 'ArmA:ArmB' (repeatable, RevisionV4 only). Defaults to the extended comparison set.",
     )
     parser.add_argument("--output-json", type=Path, default=None)
     args = parser.parse_args()
 
-    if args.suite == "revision_v4":
+    if args.contrast and args.suite != "revision_v4":
+        parser.error("--contrast is only supported for revision_v4")
+    if args.suite == "table4":
+        report = run_table4(args.cache_dir)
+    elif args.suite == "revision_v4":
         if args.contrast:
             pairs = [tuple(c.split(":", 1)) for c in args.contrast]
         else:

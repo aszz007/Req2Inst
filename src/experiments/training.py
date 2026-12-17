@@ -78,7 +78,7 @@ def train(base, work, arm, smoke=False):
     if receipt.exists():
         return
     set_seed(42)
-    rank = 256 if arm == "matched" else 64
+    rank = {"matched": 256, "uml": 96}.get(arm, 64)
     dest.mkdir(parents=True, exist_ok=True)
     unified = arm in ("single", "tagged")
     specific_expert = arm in NAME[:3]
@@ -177,7 +177,7 @@ def train(base, work, arm, smoke=False):
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
     runner = FixedSplit(
-        expert,
+        "flowchart" if expert == "uml" else expert,
         "lora_moe" if arm in NAME[:4] else "lora_single",
         base_model_path=str(base),
         output_dir=str(dest),
@@ -191,8 +191,7 @@ def train(base, work, arm, smoke=False):
         raise RuntimeError(f"Setup failed for {arm}")
     model = runner.model
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    if expected is not None and trainable != sum(x["trainable_parameters"] for x in experts):
-        raise ValueError("r256 parameter count differs from the combined r64 experts")
+    # Match steps and tokens. The evaluation ledger reports parameter counts separately.
     trainer = None
     argument_keys = inspect.signature(TrainingArguments).parameters
 
@@ -214,7 +213,7 @@ def train(base, work, arm, smoke=False):
             original = kwargs["train_dataset"]
             lengths = [int(original[i]["attention_mask"].sum().item()) for i in range(len(original))]
             accumulation = kwargs["args"].gradient_accumulation_steps
-            indices = matching_schedule(lengths, expected, target_steps * accumulation)
+            indices = matching_schedule(lengths, expected, target_steps * accumulation * kwargs["args"].per_device_train_batch_size)
             kwargs["train_dataset"] = Subset(original, indices)
             # The fixed-budget run completes, while preserving the best
             # validation checkpoint with the same metric used by the experts.

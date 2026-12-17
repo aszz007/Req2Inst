@@ -146,7 +146,7 @@ python scripts/download_artifacts.py --group datasets-historical
 
 New training runs use BF16 with TF32 enabled. GPU inference uses FP16. Archived results retain their recorded precision and partition in the [artifact ledger](docs/data-and-artifacts.md).
 
-- **Official framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64`, `alpha=128`, `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` preset uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
+- **Official framework defaults (`config/settings.py`, `src/training/lora_trainer.py`, `scripts/training/lora_moe/train_*.py`):** `Qwen/Qwen3-8B`, LoRA `r=64, alpha=128` (FlowChart `r=96, alpha=192`), `dropout=0.05`, **all 7 linear layers** (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), effective batch size `16`, `BF16 + TF32` training (`FP16` inference), `Fused AdamW`, lr `2e-4`, `Cosine` scheduler, `10%` warmup, max `10` epochs, early stopping patience `3` (`Text`/`General`) and `4` (`Image`/`FlowChart`). `Budget-Matched` preset uses `r=256, alpha=512`; `Modality-ID` uses `r=64, alpha=128`; MLP Router uses `AdamW` at lr `5e-4`.
 - **Existing adapters** target four attention projections. Loading these adapters for a new FP16 run does not recreate the historical training or inference conditions. Use a fresh output directory and report the new settings separately.
 
 ## 7. Inference
@@ -158,7 +158,7 @@ Run end-to-end instruction generation on local inputs (`inputs/text/`, `inputs/i
 python scripts/inference/generate_instructions.py \
   --input-dir inputs \
   --routing-strategy top2_weighted \
-  --router-checkpoint path/to/mlp_router.pt \
+  --router-checkpoint outputs/exp10_eval/Router.pt \
   --output-format json
 
 # Rule-based Hard Routing (no router checkpoint required)
@@ -255,6 +255,10 @@ python scripts/evaluation/run_comparison.py all \
 python scripts/training/lora_moe/train_all_experts.py --all
 ```
 
+For Exp1, Exp3, Exp6 and Exp8, pass the same `--adapters-dir`, `--ensemble-base` and `--router-checkpoint` used for the MLP evaluation. FlowCharts use Qwen3-VL. For raw images, use `--vision-version blip2` for open-domain photographs and `--vision-version qwen3` for UI screenshots.
+
+For Table 4, add `--specific-adapter outputs/train_from_scratch/Adapters/specific` to the Exp10 `predict` command with the corresponding four experts and router, then run `score` and `python scripts/evaluation/statistical_analysis.py --suite table4 --cache-dir outputs/exp10_eval`. The comparison requires both methods on every Test ID.
+
 ### Paper Table and Experiment Mapping
 
 See [experiment metadata](config/experiments_catalog.json) and [archive coverage](docs/data-and-artifacts.md). The mapping identifies implementations and available evidence for each experiment. Exact per-example records for some manuscript entries are unavailable, including the original paired inputs for Table 4.
@@ -270,7 +274,7 @@ See [experiment metadata](config/experiments_catalog.json) and [archive coverage
 | RQ4 (Tables 7–9): LoRA Hyperparameter Sensitivity (Text & FlowChart) & Data Scale | `exp4_lora_hyperparameter_optimization.py`, `exp5_data_efficiency_analysis.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | RQ5 (Fig. 5): Few-Shot Prompting vs `Multi-Expert LoRA` | `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
 | RQ6 (Tables 10–13): Routing Strategies (`Hard`, `Learned Router` Top-1, `Output Ensemble` Top-2 Equal/Weighted), Inference Efficiency | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp8_inference_efficiency.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` (extended suite) / `caches-legacy-exp1-to-exp10.zip` |
-| Paired Statistical Significance (Table 4 / Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py` | CPU | `caches-revision-v4-nf4.zip` |
+| Paired Statistical Significance (Table 4 / Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py --suite table4` | CPU | Exp10 `Scores.json` and `Predictions.json` with `weighted_top2` and `specific` |
 
 ## 11. Human Evaluation
 

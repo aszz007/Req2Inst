@@ -19,7 +19,7 @@ Unified Recognition Script for Inference
   python scripts/inference/recognize_inputs.py --input path/to/dir --type flowchart
 
   # 指定视觉模型版本
-  python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image --version qwen2.5
+  python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image --version blip2
 
 作者: Inference System
 日期: 2025-02-06
@@ -36,7 +36,7 @@ from datetime import datetime
 project_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-from models.vision_model import VisionModel
+from models.vision_model import Blip2VisionModel, VisionModel
 from config.settings import get_path_config
 from src.utils.logger import get_logger
 
@@ -52,9 +52,9 @@ def parse_args():
     parser.add_argument(
         '--version',
         type=str,
-        default='qwen3',
-        choices=['qwen2.5', 'qwen3'],
-        help='Vision model version (default: qwen3, uses Qwen3-VL-8B)'
+        default=None,
+        choices=['blip2', 'qwen3'],
+        help='Default: blip2 for open-domain images, qwen3 for flowcharts. Use qwen3 for UI.'
     )
 
     parser.add_argument(
@@ -107,12 +107,14 @@ def recognize_single_file(
     logger.info(f"Type: {rec_type}, Model: {version}")
 
     # Initialize model
-    model = VisionModel(version=version)
+    if rec_type == 'flowchart' and version != 'qwen3':
+        raise ValueError('FlowChart recognition requires qwen3')
+    model = Blip2VisionModel() if version == 'blip2' else VisionModel(version=version)
 
     # Recognize based on type
     try:
         if rec_type == 'image':
-            result = model.recognize_image(str(file_path))
+            result = (model.recognize_ui_screenshot if version == "qwen3" else model.recognize_image)(str(file_path))
         else:  # flowchart
             result = model.recognize_flowchart(str(file_path))
 
@@ -177,7 +179,9 @@ def recognize_directory(
         return []
 
     # Initialize model once
-    model = VisionModel(version=version)
+    if rec_type == 'flowchart' and version != 'qwen3':
+        raise ValueError('FlowChart recognition requires qwen3')
+    model = Blip2VisionModel() if version == 'blip2' else VisionModel(version=version)
 
     # Batch recognition
     results = []
@@ -188,7 +192,7 @@ def recognize_directory(
 
         try:
             if rec_type == 'image':
-                result = model.recognize_image(str(image_path))
+                result = (model.recognize_ui_screenshot if version == "qwen3" else model.recognize_image)(str(image_path))
             else:  # flowchart
                 result = model.recognize_flowchart(str(image_path))
 
@@ -230,6 +234,7 @@ def recognize_directory(
 def main():
     """Main function"""
     args = parse_args()
+    args.version = args.version or ('blip2' if args.type == 'image' else 'qwen3')
 
     logger.info("=" * 80)
     logger.info("Unified Recognition Script for Inference")

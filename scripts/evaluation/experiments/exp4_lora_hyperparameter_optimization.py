@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""
-Experiment 4: LoRA Hyperparameter Optimization
-
-Find optimal LoRA rank/alpha/dropout configuration by training and evaluating
-10 configurations on the text expert.
-
-Baseline (8, 16, 0.05) reuses LORA_MOE_CKPTS['text'] without retraining.
-
-Output: outputs/evaluations/experiments/exp4_lora_hyperparameters/
+"""Experiment 4. Select LoRA hyperparameters on validation data.
 """
 
 import sys
@@ -35,12 +27,12 @@ from src.utils.logger import get_logger
 logger = get_logger('experiments.exp4')
 
 path_cfg = get_path_config()
-CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp4'
-EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp4_lora_hyperparameters'
+CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp4' / 'validation'
+EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp4_lora_hyperparameters' / 'validation'
 
 # Exactly these 10 configs: (rank, alpha, dropout)
 CONFIGS = [
-    (8,  16,  0.05),   # baseline - reuse LORA_MOE_CKPTS['text']
+    (8,  16,  0.05),   # validation baseline
     (8,  16,  0.0),
     (8,  16,  0.1),
     (16, 32,  0.05),
@@ -53,29 +45,11 @@ CONFIGS = [
 ]
 
 
-def _is_full_run_cache(cache_dir, filename):
-    """Return True if a non-test-mode cache file exists for this combination."""
-    import json as _json
-    filepath = Path(cache_dir) / filename
-    if not filepath.exists():
-        return False
-    try:
-        raw = _json.loads(filepath.read_text(encoding='utf-8'))
-        return not (
-            raw.get('test_mode', False)
-            or raw.get('metadata', {}).get('test_mode', False)
-        )
-    except Exception:
-        return False
-
-
 def _config_name(rank, alpha, dropout):
     return f'text_r{rank}_a{alpha}_d{dropout}'
 
 
 def _get_ckpt_path(rank, alpha, dropout):
-    if rank == 8 and alpha == 16 and dropout == 0.05:
-        return path_cfg.LORA_MOE_CKPTS['text']
     return path_cfg.CHECKPOINTS_DIR / 'lora_moe_exp4' / _config_name(rank, alpha, dropout)
 
 
@@ -83,11 +57,7 @@ def train_config(rank, alpha, dropout, args):
     """如果检查点不存在则训练该LoRA配置。"""
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
 
-    if rank == 8 and alpha == 16 and dropout == 0.05:
-        logger.info(f'基线配置 (8,16,0.05): 复用已有检查点 {ckpt_path}')
-        return
-
-    if ckpt_path.exists() and not args.force_retrain:
+    if (ckpt_path / 'adapter_model.safetensors').is_file() and not args.force_retrain:
         logger.info(f'检查点已存在，跳过训练: {ckpt_path}')
         return
 
@@ -103,23 +73,27 @@ def train_config(rank, alpha, dropout, args):
         lora_dropout=dropout,
     )
 
-    trainer.setup_model()
-    trainer.prepare_data()
-    trainer.train()
+    if not trainer.prepare_data() or not trainer.setup_model() or not trainer.train():
+        raise RuntimeError(f'Training failed for {ckpt_path}')
     logger.info(f'训练完成: {ckpt_path}')
 
 
-def run_inference(rank, alpha, dropout, test_data, args):
+def run_inference(rank, alpha, dropout, val_data, args):
     """运行或从缓存加载某配置的推理结果。"""
     cfg_name = _config_name(rank, alpha, dropout)
-    filename = f'{cfg_name}_predictions.json'
-    cached = load_predictions_cache(CACHE_DIR, filename)
-    if cached and not args.force_regenerate:
+    filename = f'{cfg_name}_smoke.json' if args.test_mode else f'{cfg_name}_predictions.json'
+    rows = val_data[:10] if args.test_mode else val_data
+    cached = load_predictions_cache(CACHE_DIR, filename, expected_split='val',
+                                    expected_row_ids=[d['row_id'] for d in rows])
+    if cached and (args.only_missing or (not args.force_regenerate and not args.force_retrain)):
         logger.info(f'{cfg_name}: 从缓存加载')
         return cached
+    if args.from_cache:
+        raise FileNotFoundError(filename)
 
+    train_config(rank, alpha, dropout, args)
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
-    if not ckpt_path.exists():
+    if not (ckpt_path / 'adapter_model.safetensors').is_file():
         logger.warning(f'{cfg_name}: 检查点不存在 {ckpt_path}')
         return None
 
@@ -131,8 +105,8 @@ def run_inference(rank, alpha, dropout, test_data, args):
         logger.error(f'{cfg_name}: 模型加载失败')
         return None
 
-    inputs = [d['input'] for d in test_data]
-    references = [d['output'] for d in test_data]
+    inputs = [d['input'] for d in val_data]
+    references = [d['output'] for d in val_data]
 
     if args.test_mode:
         inputs, references = inputs[:10], references[:10]
@@ -141,19 +115,18 @@ def run_inference(rank, alpha, dropout, test_data, args):
         predictions = expert.batch_generate_instruction(inputs, batch_size=4)
     except Exception as e:
         logger.error(f'{cfg_name}: 生成失败: {e}')
-        expert.unload_model()
         return None
     finally:
         expert.unload_model()
 
     samples = [
-        {'index': i, 'input': inp, 'prediction': pred, 'reference': ref}
-        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references))
+        {'index': i, 'row_id': rows[i]['row_id'], 'input': inp, 'prediction': pred, 'reference': ref}
+        for i, (inp, pred, ref) in enumerate(zip(inputs, predictions, references, strict=True))
     ]
     save_predictions_cache(
         samples, 'lora_moe_exp4', 'text',
         {'rank': rank, 'alpha': alpha, 'dropout': dropout},
-        CACHE_DIR, filename
+        CACHE_DIR, filename, split="val"
     )
     return load_predictions_cache(CACHE_DIR, filename)
 
@@ -340,13 +313,13 @@ def run(args):
     # 加载文本测试数据
     logger.info('加载文本数据集...')
     all_data = TextDatasetLoader().load_csv_files()
-    train_data, _, test_data = split_dataset_for_expert(all_data, 'text')
-    logger.info(f'测试集样本数: {len(test_data)}')
+    train_data, val_data, _ = split_dataset_for_expert(all_data, 'text')
+    logger.info(f'验证集样本数: {len(val_data)}')
 
     results = {
         'experiment': 'exp4_lora_hyperparameter_optimization',
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'test_mode': args.test_mode,
+        'test_mode': args.test_mode, 'split': 'val',
         'configs': [],
     }
 
@@ -356,19 +329,8 @@ def run(args):
         cfg_name = _config_name(rank, alpha, dropout)
         logger.info(f'\n--- 配置: {cfg_name} ---')
 
-        if getattr(args, 'only_missing', False) and _is_full_run_cache(
-                CACHE_DIR, f'{cfg_name}_predictions.json'):
-            logger.info(f'{cfg_name}: cache exists, skipping (--only-missing)')
-            continue
-
         try:
-            train_config(rank, alpha, dropout, args)
-        except Exception as e:
-            logger.error(f'{cfg_name}: 训练失败: {e}')
-            logger.error(traceback.format_exc())
-
-        try:
-            cached = run_inference(rank, alpha, dropout, test_data, args)
+            cached = run_inference(rank, alpha, dropout, val_data, args)
             if cached is None:
                 logger.warning(f'{cfg_name}: 已跳过（推理失败）')
                 continue
