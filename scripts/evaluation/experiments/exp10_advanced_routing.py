@@ -1070,7 +1070,7 @@ def _run_output_ensemble(router, features, general_test, args):
             )
             # [DEBUG] 新增：per-group ROUGE-L 估算（用于定位问题组）
             from rouge_score import rouge_scorer as rs_mod
-            _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+            _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
             group_rougeL_scores = []
             for item in group_items:
                 i_s = item[0]
@@ -1110,7 +1110,7 @@ def _run_output_ensemble(router, features, general_test, args):
 
     # v12: 初始化ROUGE scorer用于ensemble vs cache质量比较
     from rouge_score import rouge_scorer as rs_mod
-    _quality_scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+    _quality_scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
 
     samples = []
     fallback_stats = {'total': 0, 'passed': 0, 'fallback': 0, 'fallback_improved': 0,
@@ -1215,7 +1215,7 @@ def _run_output_ensemble(router, features, general_test, args):
 
     # ── [DEBUG] per-data_type ROUGE-L 分解：定位哪个子域仍有问题 ──────────
     from rouge_score import rouge_scorer as rs_mod
-    _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+    _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
     dtype_scores = defaultdict(list)
     dtype_char_lens = defaultdict(list)
     for s in samples:
@@ -1483,7 +1483,7 @@ def _run_diagnostic_analysis(samples, ensemble_results, general_test,
 
     # ── D4: 按专家对分层 ROUGE-L（已有 pair_scores，补充单专家对比）──
     d4_result = {}
-    _scorer_rl = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+    _scorer_rl = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
     for pair_key, fused_scores in pair_scores.items():
         if not fused_scores:
             continue

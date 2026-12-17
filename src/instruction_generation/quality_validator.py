@@ -173,11 +173,11 @@ class QualityValidator:
         else:
             errors.append("缺少Things to Avoid部分")
 
-        # 计算格式分数(0-1)
+        # 计算格式分数(0-1)：依据论文 Section 4.1.1 三段式结构规范（Definition/Emphasis/Avoid），
+        # 不因 Definition 未以可选前缀 "In this task," 开头而扣分（对应论文 Section 3.2 示例）。
         score_components = [
             result['has_definition'],
             result['definition_has_content'],
-            result['definition_starts_with_in_this_task'],
             result['has_emphasis'],
             result['emphasis_is_valid'],
             result['has_things_to_avoid'],

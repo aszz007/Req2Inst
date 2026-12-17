@@ -16,29 +16,174 @@ from .expert_router import ExpertRouter, RoutingResult
 
 class MoEModel:
     """
-    MoE指令生成模型
+    Req2Inst Multi-Expert LoRA 指令生成模型（论文 Section 3.3.2 & Section 4.4.6）。
 
-    整合路由系统和专家模型，提供统一的生成接口
+    支持论文中的四种路由与推理策略：
+      - `top2_weighted`（Output Ensemble，论文主方法）：由 Router MLP 选择 Top-2 专家，
+        归一化概率权重后在输出空间执行逐 token Logit 加权融合（z'_t = sum_i alpha_i z_{i,t}）；
+      - `top2_equal`：由 Router MLP 选择 Top-2 专家并以等权重 (0.5, 0.5) 执行输出级 Logit 融合；
+      - `top1`（Learned Router）：由 Router MLP 选择最高概率单专家生成；
+      - `hard`（Hard Routing）：基于输入类型的规则硬路由（无 router checkpoint 时的默认回退）。
     """
+
+    ROUTING_STRATEGIES = ('hard', 'top1', 'top2_equal', 'top2_weighted')
 
     def __init__(
             self,
-            lora_weights_dir: str = "lora_weights/experts",
-            base_models_dir: str = "base_models"
+            lora_weights_dir: str = "checkpoints/lora_moe",
+            base_models_dir: str = "base_models",
+            routing_strategy: Optional[str] = None,
+            router_checkpoint: Optional[str] = None,
+            base_model_path: Optional[str] = None,
+            fusion_mode: str = "logit",
     ):
         """
-        初始化MoE模型
+        初始化 Req2Inst Multi-Expert LoRA 模型
 
         Args:
-            lora_weights_dir: LoRA权重目录
+            lora_weights_dir: LoRA 专家权重目录（含 text_expert/image_expert/flowchart_expert/general_expert）
             base_models_dir: 基础模型目录
+            routing_strategy: 'top2_weighted' | 'top2_equal' | 'top1' | 'hard'
+                              （None 时若提供 router_checkpoint 则默认 'top2_weighted'，否则 'hard'）
+            router_checkpoint: 训练好的 MLP Router 检查点路径（.pt）
+            base_model_path: Qwen3-8B 基础模型路径（None 时从配置自动读取）
+            fusion_mode: 输出融合空间，默认 'logit'（论文 Eq. 5 输出级 Logit 融合）
         """
         self.lora_weights_dir = Path(lora_weights_dir)
         self.base_models_dir = Path(base_models_dir)
+        self.router_checkpoint = Path(router_checkpoint) if router_checkpoint else None
+        self.base_model_path = Path(base_model_path) if base_model_path else None
+        self.fusion_mode = fusion_mode
 
-        self.router = ExpertRouter(lora_weights_dir)
+        if routing_strategy is None:
+            self.routing_strategy = 'top2_weighted' if self.router_checkpoint is not None else 'hard'
+        else:
+            if routing_strategy not in self.ROUTING_STRATEGIES:
+                raise ValueError(
+                    f"Unsupported routing_strategy={routing_strategy!r}; "
+                    f"expected one of {self.ROUTING_STRATEGIES}"
+                )
+            self.routing_strategy = routing_strategy
 
+        self.router = ExpertRouter(str(self.lora_weights_dir))
         self._loaded_experts = {}
+        self._mlp_router = None
+        self._weighted_decoder = None
+        self._mlp_stats = {
+            'total_routings': 0,
+            'expert_usage_count': {'text': 0, 'image': 0, 'flowchart': 0, 'general': 0},
+        }
+
+    def _build_modality_prompt(self, formatted_input: dict) -> str:
+        from models.prompt_templates import (
+            FlowChartInstructionTemplate,
+            GeneralInstructionTemplate,
+            ImageInstructionTemplate,
+            TextInstructionTemplate,
+        )
+
+        itype = str(formatted_input.get('type', 'text')).lower()
+        content = formatted_input.get('content', '')
+        if itype == 'text':
+            return TextInstructionTemplate.build_prompt(content)
+        if itype == 'image':
+            return ImageInstructionTemplate.build_prompt(content)
+        if itype in ('flowchart', 'uml'):
+            return FlowChartInstructionTemplate.build_prompt(content)
+        return GeneralInstructionTemplate.build_prompt(content)
+
+    def _ensure_mlp_decoder(self):
+        """惰性初始化 MLP Router 与 WeightedOutputDecoder（FP16 输出级 Logit 融合）。"""
+        if self._mlp_router is not None and self._weighted_decoder is not None:
+            return self._mlp_router, self._weighted_decoder
+
+        if self.router_checkpoint is None or not self.router_checkpoint.is_file():
+            raise FileNotFoundError(
+                f"routing_strategy={self.routing_strategy!r} requires a valid MLP router checkpoint "
+                f"(got {self.router_checkpoint}). Pass --router-checkpoint or use --routing-strategy hard."
+            )
+
+        import torch
+        from config.settings import get_path_config
+        from src.routing.learned_router import RouterMLP
+        from src.routing.weighted_output import WeightedOutputDecoder
+
+        path_cfg = get_path_config()
+        base_path = self.base_model_path or path_cfg.get_text_model_path()
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        dtype = torch.float16 if device == 'cuda' else torch.float32
+
+        adapter_paths = {}
+        for exp in ('text', 'image', 'flowchart', 'general'):
+            candidates = [
+                self.lora_weights_dir / f'{exp}_expert',
+                self.lora_weights_dir / exp,
+            ]
+            if exp == 'flowchart':
+                candidates.extend([self.lora_weights_dir / 'uml_expert', self.lora_weights_dir / 'uml'])
+            found = next((p for p in candidates if (p / 'adapter_config.json').is_file()), None)
+            if found is None:
+                raise FileNotFoundError(f"Adapter for expert '{exp}' not found under {self.lora_weights_dir}")
+            adapter_paths[exp] = found
+
+        decoder = WeightedOutputDecoder.from_pretrained(
+            base_path,
+            adapter_paths,
+            device=device,
+            dtype=dtype,
+        )
+        router = RouterMLP(input_dim=int(decoder.model.config.hidden_size), device=device)
+        if not router.load(self.router_checkpoint):
+            raise RuntimeError(f"Failed to load MLP router checkpoint: {self.router_checkpoint}")
+
+        self._mlp_router = router
+        self._weighted_decoder = decoder
+        return router, decoder
+
+    def _generate_via_mlp_routing(self, formatted_input: dict, **generation_kwargs) -> Dict:
+        """论文 Section 3.3.2 & 4.4.6：样本级 MLP Router 路由 + Top-1 / Top-2 输出级 Logit 融合。"""
+        import numpy as np
+
+        router, decoder = self._ensure_mlp_decoder()
+        prompt = self._build_modality_prompt(formatted_input)
+        features = decoder.extract_features([prompt])
+        probs = router.predict_proba(features)[0]
+        expert_names = ['text', 'image', 'flowchart', 'general']
+        order = np.argsort(probs)[::-1]
+
+        if self.routing_strategy == 'top1':
+            selected = [(expert_names[int(order[0])], 1.0)]
+        elif self.routing_strategy == 'top2_equal':
+            selected = [(expert_names[int(order[0])], 0.5), (expert_names[int(order[1])], 0.5)]
+        else:  # top2_weighted (Output Ensemble)
+            w1, w2 = float(probs[int(order[0])]), float(probs[int(order[1])])
+            total = w1 + w2
+            selected = [
+                (expert_names[int(order[0])], w1 / total if total > 0 else 0.5),
+                (expert_names[int(order[1])], w2 / total if total > 0 else 0.5),
+            ]
+
+        max_new_tokens = int(generation_kwargs.get('max_new_tokens', 450))
+        output = decoder.generate(
+            prompt,
+            selected,
+            mode=self.fusion_mode,
+            max_new_tokens=max_new_tokens,
+        )
+        primary = selected[0][0]
+        self._mlp_stats['total_routings'] += 1
+        self._mlp_stats['expert_usage_count'][primary] += 1
+
+        route_desc = ', '.join(f'{e}:{w:.3f}' for e, w in selected)
+        return {
+            'instruction': output.text,
+            'expert_used': '+'.join(e for e, _ in selected),
+            'expert_type': primary,
+            'routing_strategy': self.routing_strategy,
+            'selected_experts': [{'expert': e, 'weight': round(float(w), 4)} for e, w in selected],
+            'router_probabilities': {e: round(float(p), 4) for e, p in zip(expert_names, probs)},
+            'reasoning': f'MLP Router ({self.routing_strategy}, {self.fusion_mode} fusion): {route_desc}',
+        }
 
     def generate_instruction(
             self,
@@ -50,20 +195,14 @@ class MoEModel:
         生成众包指令
 
         Args:
-            input_data: 输入数据
-                - 如果是str: 文本需求
-                - 如果是dict: 必须包含'type'和'content'字段
-            expert_variant: 指定专家变体(对比实验用)
-            **generation_kwargs: 生成参数(max_length, temperature等)
-
-        Returns:
-            结果字典，包含:
-                - instruction: 生成的指令
-                - expert_used: 使用的专家名称
-                - expert_type: 专家类型
-                - reasoning: 路由理由
+            input_data: 输入数据（str 文本需求或包含 'type'/'content' 的字典）
+            expert_variant: 指定专家变体（对比实验用）
+            **generation_kwargs: 生成参数（max_new_tokens 等）
         """
         formatted_input = self._format_input(input_data)
+
+        if self.routing_strategy in ('top1', 'top2_equal', 'top2_weighted') and expert_variant is None:
+            return self._generate_via_mlp_routing(formatted_input, **generation_kwargs)
 
         routing_result = self.router.route(
             formatted_input,
@@ -81,6 +220,7 @@ class MoEModel:
             'instruction': instruction,
             'expert_used': routing_result.expert_name,
             'expert_type': routing_result.expert_type,
+            'routing_strategy': 'hard',
             'reasoning': routing_result.reasoning
         }
 
@@ -189,10 +329,26 @@ class MoEModel:
 
     def get_router_statistics(self) -> Dict:
         """获取路由统计信息"""
+        if self.routing_strategy in ('top1', 'top2_equal', 'top2_weighted'):
+            total = self._mlp_stats['total_routings']
+            pct = {
+                k: (v / total * 100.0 if total > 0 else 0.0)
+                for k, v in self._mlp_stats['expert_usage_count'].items()
+            }
+            return {
+                'routing_strategy': self.routing_strategy,
+                'total_routings': total,
+                'expert_usage_count': dict(self._mlp_stats['expert_usage_count']),
+                'expert_usage_percentage': pct,
+            }
         return self.router.get_routing_statistics()
 
     def reset_router_statistics(self):
         """重置路由统计"""
+        self._mlp_stats = {
+            'total_routings': 0,
+            'expert_usage_count': {'text': 0, 'image': 0, 'flowchart': 0, 'general': 0},
+        }
         self.router.reset_statistics()
 
     def list_available_experts(

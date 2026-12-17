@@ -7,4 +7,5 @@
 - [Datasets README](../datasets/README.md): schemas, provenance, SHA-256 manifests, MS COCO reconstruction, and FlowChart conversion details.
 - [Artifact Manifest](../artifacts/manifest.json): permanent GitHub Release URLs, byte sizes, SHA-256 checksums, and extraction paths.
 - [Experiments Catalog](../config/experiments_catalog.json): machine-readable mapping from research questions to scripts, configs, weights, and caches.
+- [Human Evaluation Protocol & Evaluator Backgrounds](human-evaluation.md): anonymized backgrounds of the 11 evaluators (4 industry practitioners, 7 postgraduate students), rating protocol, Zenodo archive link, and offline statistical reproduction commands.
 - [Citation Metadata](../CITATION.cff) and [Apache-2.0 License](../LICENSE).

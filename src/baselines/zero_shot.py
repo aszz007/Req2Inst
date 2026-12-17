@@ -295,3 +295,70 @@ class ZeroShotGenerator:
 
         logger.info(f'批量生成完成: {len(results)}个样本')
         return results
+
+
+class APIZeroShotGenerator:
+    """Zero-shot baseline generator for external OpenAI-compatible API LLMs (Table 2 / RQ1).
+
+    Supports the commercial zero-shot baselines reported in Table 2:
+      - `gemini-3.0` (Zero-Shot Gemini-3.0)
+      - `gpt-5.3` (Zero-Shot GPT-5.3)
+      - `deepseek-v3` (Zero-Shot DeepSeek-V3)
+      - `claude-4.5-sonnet` (Zero-Shot Claude-4.5-sonnet)
+
+    Credentials are read strictly from environment variables (`OPENAI_API_KEY`, optional `OPENAI_BASE_URL`).
+    """
+
+    MANUSCRIPT_API_MODELS: Dict[str, str] = {
+        'zeroshot_gemini_3_0': 'gemini-3.0',
+        'zeroshot_gpt_5_3': 'gpt-5.3',
+        'zeroshot_deepseek_v3': 'deepseek-v3',
+        'zeroshot_claude_4_5_sonnet': 'claude-4.5-sonnet',
+    }
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        max_new_tokens: int = _BASELINE_MAX_NEW_TOKENS,
+        temperature: float = 0.0,
+    ):
+        self.model_name = model_name
+        self.max_new_tokens = max_new_tokens
+        self.temperature = temperature
+
+    @staticmethod
+    def build_messages(input_text: str, input_type: str = 'text') -> Dict[str, str]:
+        type_desc = {
+            'text': 'software requirement',
+            'image': 'structured image description',
+            'flowchart': 'structured FlowChart description',
+        }.get(input_type, 'requirement')
+        system_prompt = (
+            f'You are a crowdsourcing task design expert. Based on the input {type_desc}, '
+            'write a concise English task instruction using strictly the three-part structure:\n'
+            'Definition: ...\nEmphasis & Caution: ...\nThings to Avoid: ...\n'
+            'Use "-" for Emphasis & Caution or Things to Avoid if none apply. Output ONLY these three lines.'
+        )
+        user_prompt = f'Input Requirement:\n{input_text.strip()}'
+        return {'system_prompt': system_prompt, 'user_prompt': user_prompt}
+
+    def generate(self, input_text: str, input_type: str = 'text', *, dry_run: bool = False) -> str:
+        msgs = self.build_messages(input_text, input_type=input_type)
+        if dry_run:
+            return (
+                'Definition: In this task, [DRY-RUN placeholder for '
+                f'{self.model_name}].\nEmphasis & Caution: -\nThings to Avoid: -'
+            )
+        from scripts.preprocessing.build_final_dataset.api_client import call_chat_completion
+
+        return call_chat_completion(
+            msgs['user_prompt'],
+            model=self.model_name,
+            system_prompt=msgs['system_prompt'],
+            temperature=self.temperature,
+            max_tokens=self.max_new_tokens,
+        )
+
+    def batch_generate(self, inputs: List[str], input_type: str = 'text', *, dry_run: bool = False) -> List[str]:
+        return [self.generate(inp, input_type=input_type, dry_run=dry_run) for inp in inputs]

@@ -49,7 +49,7 @@ python scripts/evaluation/statistical_analysis.py \
    ```bash
    python scripts/preprocessing/download_coco_images.py --output-dir data/raw/image/coco_1k
    ```
-3. Download pretrained base models (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `FacebookAI/roberta-large`) under `base_models/`.
+3. Download pretrained base models (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `Salesforce/blip2-opt-2.7b` for MS COCO offline preprocessing, and `FacebookAI/roberta-large`) under `base_models/`.
 4. Download trained adapters and router checkpoints:
    ```bash
    python scripts/download_artifacts.py --group adapters-v4
@@ -100,7 +100,7 @@ All official paper metrics adhere to the following fixed specification:
 
 ## 6. Offline Human Evaluation Conversion & Statistics
 
-Raw human-evaluation spreadsheets from Zenodo (`https://zenodo.org/records/24889963`) can be converted offline to strictly anonymized numeric JSON (dropping all non-allowlisted metadata columns and enforcing consistent rater ordering, valid dimensions, no missing scores, and no duplicate entries) before computing Krippendorff's ordinal alpha and paired two-sided Wilcoxon signed-rank tests:
+Anonymized backgrounds for all `11` evaluators (`4` industry practitioners, `7` postgraduate students) and the full evaluation protocol are documented in [human-evaluation.md](human-evaluation.md). Raw human-evaluation spreadsheets from Zenodo (`https://zenodo.org/records/24889963`) can be converted offline to strictly anonymized numeric JSON (dropping all non-allowlisted metadata columns and enforcing consistent rater ordering, valid dimensions, no missing scores, and no duplicate entries) before computing Krippendorff's ordinal alpha and paired two-sided Wilcoxon signed-rank tests:
 
 ```bash
 # Convert offline spreadsheet(s) using the allow-list field mapping template

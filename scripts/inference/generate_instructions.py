@@ -90,8 +90,30 @@ Examples:
         '--vision-version',
         type=str,
         default='qwen3',
-        choices=['qwen2.5', 'qwen3'],
-        help='Vision model version for image/FlowChart recognition (default: qwen3, uses Qwen3-VL-8B)'
+        choices=['qwen3', 'blip2'],
+        help='Vision model backend for offline recognition (qwen3 = Qwen3-VL-8B for UI/FlowChart; blip2 = BLIP-2 for MS COCO images)'
+    )
+
+    parser.add_argument(
+        '--routing-strategy',
+        type=str,
+        default=None,
+        choices=['hard', 'top1', 'top2_equal', 'top2_weighted'],
+        help='Multi-Expert routing strategy (defaults to top2_weighted when --router-checkpoint is supplied, else hard)'
+    )
+
+    parser.add_argument(
+        '--router-checkpoint',
+        type=str,
+        default=None,
+        help='Path to trained MLP Router checkpoint (.pt) for top1 / top2_equal / top2_weighted logit fusion'
+    )
+
+    parser.add_argument(
+        '--adapters-dir',
+        type=str,
+        default=None,
+        help='Directory containing trained LoRA experts (default: checkpoints/lora_moe)'
     )
 
     parser.add_argument(
@@ -457,7 +479,11 @@ def main():
     # Initialize instruction generator
     logger.info("\nInitializing instruction generator...")
     try:
-        generator = InstructionGenerator()
+        generator = InstructionGenerator(
+            lora_weights_dir=args.adapters_dir,
+            routing_strategy=args.routing_strategy,
+            router_checkpoint=args.router_checkpoint,
+        )
     except Exception as e:
         logger.error(f"Failed to initialize generator: {e}")
         import traceback

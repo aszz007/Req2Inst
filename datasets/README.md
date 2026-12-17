@@ -21,11 +21,14 @@ Run `python scripts/preprocessing/build_general_dataset.py` to extract all modal
 
 - Columns: `id`, `source_id`, `High_Requirements`, `Low_Requirements`, `Instruction`.
 - Model input: `Low_Requirements.strip()`; reference target: `Instruction`.
+- Text preprocessing & augmentation (manuscript Section 3.1.2 & Algorithm 1 — TextRank sentence extraction, dependency parsing, RSR/BT/RWS augmentation, and manual three-criterion quality rubric $S_{total} = S_{sem} + S_{ling} + S_{rel} \ge 5$) are implemented in [`src/preprocessing/text_preprocessing.py`](../src/preprocessing/text_preprocessing.py) and [`scripts/preprocessing/preprocess_and_augment_text.py`](../scripts/preprocessing/preprocess_and_augment_text.py).
 - All augmented requirements derived from the same `source_id` are assigned to the same Union-Find component so they never cross train/val/test boundaries.
 
 ## Image (`image/`)
 
-The evaluated Image cohort comprises **1,000** MS COCO 2017 images converted into structured JSON by `Qwen/Qwen3-VL-8B-Instruct` and paired with GPT-5.3 three-part reference instructions:
+In the manuscript (Section 3.1.1 & 3.1.2), the visual preprocessing framework covers two complementary image sources: **UI design screenshots** (484 `Design2Code` samples + 16 captured webpage screenshots processed offline with `Qwen/Qwen3-VL-8B-Instruct` via `recognize_image.py --source-type ui_screenshot --backend qwen3_vl`) and **MS COCO open-domain images** (processed offline with `BLIP-2` via `recognize_image.py --source-type coco --backend blip2`, or optionally `Qwen/Qwen3-VL-8B-Instruct`).
+
+The repository-tracked `datasets/image/` snapshot preserves the unmodified 1,000-row MS COCO 2017 structured JSON archive paired with GPT-5.3 three-part reference instructions:
 
 - [`image/image_dataset.zip`](image/image_dataset.zip): contains `image_dataset.csv` (`1,000` rows, columns `Header` = MS COCO image ID, `Description` = structured JSON with `description` and `details: {objects, scene, spatial_info}`, `Instruction` = reference instruction).
 - [`image/manifest.csv`](image/manifest.csv): maps every `row_id` to its `source_id` (`coco:<id>`), `group_id`, `split`, `coco_image_id`, `coco_filename` (`000000000009.jpg`), image dimensions, file size, and SHA-256 checksum.

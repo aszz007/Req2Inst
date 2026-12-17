@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """
-Experiment 1: Baseline Comparison
+Experiment 1 (RQ1 / Table 2): Baseline Comparison
 
-Compare retrieval/rule-based baselines against LoRA-MoE on the text expert
-test set.
+Compare retrieval/rule-based baselines and zero-shot LLMs against Multi-Expert LoRA
+on the official Text test split (`datasets/splits.csv`).
 
-Methods evaluated:
-  - BM25 (retrieval)
-  - LSA (retrieval)
-  - Template Filling (rule-based)
-  - Zero-Shot (base Qwen3-8B, no LoRA)
-  - LoRA-MoE (text expert fine-tuned)
+Methods evaluated (Table 2):
+  - Local baselines: BM25, LSA, Template Filling, Zero-Shot (Qwen3-8B), Multi-Expert LoRA
+  - Optional API zero-shot baselines (`--include-api-baselines`, requires `OPENAI_API_KEY`):
+    Zero-Shot (Gemini-3.0), Zero-Shot (GPT-5.3), Zero-Shot (DeepSeek-V3), Zero-Shot (Claude-4.5-sonnet)
 
 Output: outputs/evaluations/experiments/exp1_baseline_comparison/
 """
@@ -34,7 +32,7 @@ from config.settings import get_path_config
 from src.training.data_loader import TextDatasetLoader, split_dataset_for_expert
 from src.baselines.ir_methods import BM25Retriever, LSARetriever
 from src.baselines.template_filling import TemplateFiller
-from src.baselines.zero_shot import ZeroShotGenerator
+from src.baselines.zero_shot import APIZeroShotGenerator, ZeroShotGenerator
 from src.baselines.inference_utils import (
     save_predictions_cache,
     load_predictions_cache,
@@ -49,7 +47,9 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'exp1_grouped'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp1_baseline_comparison'
 
-METHODS = ['bm25', 'lsa', 'template', 'zeroshot', 'lora_moe']
+LOCAL_METHODS = ['bm25', 'lsa', 'template', 'zeroshot', 'lora_moe']
+API_ZERO_SHOT_METHODS = list(APIZeroShotGenerator.MANUSCRIPT_API_MODELS.keys())
+METHODS = LOCAL_METHODS + API_ZERO_SHOT_METHODS
 
 
 def _make_samples(inputs, predictions, references):
@@ -305,6 +305,29 @@ def run(args):
         'lora_moe': (CACHE_DIR / 'lora_moe',  'text_predictions.json'),
     }
 
+    if getattr(args, 'include_api_baselines', False):
+        def _make_api_runner(method_key, model_id):
+            def _run_api():
+                cache_path = CACHE_DIR / 'baselines' / f'{method_key}_text_predictions.json'
+                cached = load_predictions_cache(cache_path.parent, cache_path.name)
+                if cached and not args.force_regenerate:
+                    logger.info(f'{method_key}: 从缓存加载')
+                    return cached
+                inputs = [d['input'] for d in test_data]
+                references = [d['output'] for d in test_data]
+                if args.test_mode:
+                    inputs, references = inputs[:10], references[:10]
+                gen = APIZeroShotGenerator(model_id)
+                preds = gen.batch_generate(inputs, input_type='text', dry_run=getattr(args, 'dry_run', False))
+                samples = _make_samples(inputs, preds, references)
+                save_predictions_cache(samples, method_key, 'text', {'model': model_id}, cache_path.parent, cache_path.name)
+                return load_predictions_cache(cache_path.parent, cache_path.name)
+            return _run_api
+
+        for m_key, m_id in APIZeroShotGenerator.MANUSCRIPT_API_MODELS.items():
+            method_runners[m_key] = _make_api_runner(m_key, m_id)
+            method_cache_paths[m_key] = (CACHE_DIR / 'baselines', f'{m_key}_text_predictions.json')
+
     metrics_by_method = {}
 
     for method, runner in method_runners.items():
@@ -384,6 +407,10 @@ def main():
                         help='Disable BERTScore for faster evaluation')
     parser.add_argument('--test-mode', action='store_true',
                         help='Use 10 samples only (quick validation)')
+    parser.add_argument('--include-api-baselines', action='store_true',
+                        help='Also evaluate Table 2 external zero-shot API LLMs (Gemini-3.0, GPT-5.3, DeepSeek-V3, Claude-4.5-sonnet; requires OPENAI_API_KEY)')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='Dry-run external API baselines without network calls')
     parser.add_argument('--only-missing', action='store_true',
                         help='Skip methods that already have a full-run cache. '
                              'Test-mode caches are treated as missing and re-run automatically.')

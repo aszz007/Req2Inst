@@ -13,6 +13,7 @@ class ImageInstructionTemplate:
     """图像描述 → 图像标注指令 的Prompt模板"""
 
     # ==================== 识别阶段Prompt（预处理） ====================
+    # 1. 开放域图像（MS COCO，论文中配合 BLIP-2 离线提取视觉实体、场景与空间属性）
     IMAGE_RECOGNITION_PROMPT = """Please describe this image in detail and output in JSON format with the following fields:
 1. description: Overall description of the image (summarize in one sentence)
 2. details: Contains the following sub-fields
@@ -22,17 +23,53 @@ class ImageInstructionTemplate:
 
 Please output strictly in JSON format with no other content. Use ONLY English in all fields."""
 
+    # 2. UI 设计截图（Design2Code 网页截图，论文 Section 3.1.2 / 4.2 使用 Qwen3-VL-8B 提取页面模块结构与核心 UI 组件）
+    UI_SCREENSHOT_RECOGNITION_PROMPT = """Please analyze this UI design / webpage screenshot in detail and output in JSON format with the following fields:
+1. description: Overall description of the webpage or UI layout (summarize in one sentence)
+2. details: Contains the following sub-fields
+   - page_modules: List of major page sections and layout modules (e.g., header, navigation bar, hero banner, sidebar, main content grid, footer)
+   - ui_components: List of core interactive and visual UI components (e.g., buttons, input forms, cards, dropdowns, tables, icons)
+   - scene: Application domain or page type (e.g., "e-commerce landing page", "dashboard", "login form")
+   - spatial_info: Spatial arrangement and hierarchy of modules and components
+
+Please output strictly in JSON format with no other content. Use ONLY English in all fields."""
+
     @staticmethod
-    def get_recognition_prompt() -> str:
+    def get_recognition_prompt(image_source: str = "coco") -> str:
         """
         获取图像识别Prompt（用于预处理阶段）
+
+        Args:
+            image_source: 'coco'（开放域图像标注，默认）或 'ui_screenshot'（Design2Code UI 设计截图）
 
         Returns:
             str: 图像识别的Prompt文本
         """
+        if str(image_source).lower() in ("ui", "ui_screenshot", "design2code"):
+            return ImageInstructionTemplate.UI_SCREENSHOT_RECOGNITION_PROMPT
         return ImageInstructionTemplate.IMAGE_RECOGNITION_PROMPT
 
     # ==================== 指令生成阶段Prompt ====================
+    # UI 设计截图系统提示词（论文 Section 3.1.1 / 3.1.2：前端开发 UI 视觉规格任务）
+    UI_SCREENSHOT_SYSTEM_PROMPT = """You are a frontend software engineering and crowdsourcing task designer. Based on the input structured UI design description, write a clear English crowdsourcing task instruction for implementing the described webpage or user interface.
+
+Core Principles:
+1. Implementation Focus: Specify the page modules, layout structure, and core UI components to implement.
+2. Spatial & Visual Fidelity: Preserve module hierarchy, layout alignment, and key interactive controls from the JSON data.
+3. Direct Reference: Use English component names and terminology directly from the JSON data.
+4. Extreme Conciseness: Keep Emphasis & Caution and Things to Avoid brief. Use "-" if no extra constraints or exclusions apply."""
+
+    UI_SCREENSHOT_FORMAT_INSTRUCTIONS = """Output Format Requirements:
+
+Definition: Use a clear imperative sentence to describe the UI implementation objective and core page modules.
+Emphasis & Caution: Highlight key layout constraints, responsive structure, or interactive components. Use "-" if nothing specific to emphasize.
+Things to Avoid: List unsupported visual modifications or omitted components to avoid. Use "-" if nothing specific to avoid.
+
+CRITICAL RULES:
+- Each section must be on a separate line
+- Each line must start with the section label (Definition: / Emphasis & Caution: / Things to Avoid:)
+- Keep all sections concise
+- Output ONLY these three lines, nothing else"""
     # 系统提示词（定义角色和核心原则）
     SYSTEM_PROMPT = """You are a computer vision data expert and crowdsourcing task designer. Based on the input image analysis structured data, write an English image annotation instruction for crowdsourcing workers.
 
@@ -177,14 +214,35 @@ CRITICAL RULES:
         return data.get('description', str(data))
 
     @staticmethod
-    def validate_instruction(instruction: str) -> dict:
-        """
-        验证生成的指令是否符合图像标注三段式格式
+    @staticmethod
+    def build_ui_prompt(ui_description: Union[str, dict]) -> str:
+        """构建 Design2Code UI 设计截图结构化 JSON → 前端开发众包指令的完整 Qwen 对话 Prompt。"""
+        if isinstance(ui_description, dict):
+            filtered = {
+                k: v for k, v in ui_description.items()
+                if k in ['description', 'details']
+            }
+            content_str = json.dumps(filtered, ensure_ascii=False, indent=2)
+        else:
+            content_str = str(ui_description)
+        user_content = (
+            f"UI Design Description:\n{content_str}\n\n"
+            f"{ImageInstructionTemplate.UI_SCREENSHOT_FORMAT_INSTRUCTIONS}"
+        )
+        return (
+            f"<|im_start|>system\n{ImageInstructionTemplate.UI_SCREENSHOT_SYSTEM_PROMPT}<|im_end|>\n"
+            f"<|im_start|>user\n{user_content}<|im_end|>\n"
+            f"<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        )
 
-        修复：检查结构而非仅关键词存在性
+    @staticmethod
+    def validate_instruction(instruction: str, require_bounding_boxes: bool = False) -> dict:
+        """
+        验证生成的指令是否符合三段式格式（支持 MS COCO 图像标注与 UI 截图指令）
 
         Args:
             instruction: 生成的指令文本
+            require_bounding_boxes: 若为 True，额外要求 Definition 显式包含 bounding box 要求（仅用于 MS COCO 标注）
 
         Returns:
             dict: 验证结果
@@ -198,57 +256,38 @@ CRITICAL RULES:
             'errors': []
         }
 
-        # 按行分割
         lines = [line.strip() for line in instruction.strip().split('\n') if line.strip()]
-
-        # 至少要有3行
         if len(lines) < 3:
             result['errors'].append(f'指令行数不足，期望至少3行，实际{len(lines)}行')
             result['is_valid'] = False
             return result
 
-        # 检查每一行的格式
         for line in lines:
             line_lower = line.lower()
-
-            # 检查Definition行
             if line.startswith('Definition:'):
                 content = line[len('Definition:'):].strip()
                 if content:
                     result['has_definition'] = True
-                    # 检查是否包含bounding box要求（图像标注的核心任务）
                     if 'bounding box' in line_lower or 'draw box' in line_lower:
                         result['has_bounding_boxes'] = True
                 else:
                     result['errors'].append('Definition部分内容为空')
-
-            # 检查Emphasis & Caution行
             elif line.startswith('Emphasis & Caution:') or line.startswith('Emphasis and Caution:'):
                 result['has_emphasis'] = True
-
-            # 检查Things to Avoid行
             elif line.startswith('Things to Avoid:'):
                 result['has_avoid'] = True
 
-        # 检查缺失的部分
         if not result['has_definition']:
             result['errors'].append('缺少"Definition:"部分或格式错误')
-
-        if not result['has_bounding_boxes']:
+        if require_bounding_boxes and not result['has_bounding_boxes']:
             result['errors'].append('Definition未明确要求画边框（draw bounding boxes）')
-
         if not result['has_emphasis']:
             result['errors'].append('缺少"Emphasis & Caution:"部分或格式错误')
-
         if not result['has_avoid']:
             result['errors'].append('缺少"Things to Avoid:"部分或格式错误')
 
-        # 综合判断
-        result['is_valid'] = all([
-            result['has_definition'],
-            result['has_bounding_boxes'],
-            result['has_emphasis'],
-            result['has_avoid']
-        ])
-
+        checks = [result['has_definition'], result['has_emphasis'], result['has_avoid']]
+        if require_bounding_boxes:
+            checks.append(result['has_bounding_boxes'])
+        result['is_valid'] = all(checks)
         return result

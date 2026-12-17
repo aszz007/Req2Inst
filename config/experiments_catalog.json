@@ -11,7 +11,12 @@
     "vlm": {
       "model_id": "Qwen/Qwen3-VL-8B-Instruct",
       "url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct",
-      "role": "Structured visual-to-JSON extraction and Direct VLM / Zero-Shot JSON baselines"
+      "role": "Offline visual-to-JSON extraction for UI design screenshots & FlowChart diagrams, plus VLM (Direct) / VLM (JSON) baselines"
+    },
+    "blip2": {
+      "model_id": "Salesforce/blip2-opt-2.7b",
+      "url": "https://huggingface.co/Salesforce/blip2-opt-2.7b",
+      "role": "Offline visual entity and attribute extraction for MS COCO open-domain images (manuscript Section 3.1.2 & Table 1)"
     },
     "bertscore": {
       "model_id": "FacebookAI/roberta-large",
@@ -28,6 +33,7 @@
         "test": 247
       },
       "sources": 931,
+      "preprocessing_script": "scripts/preprocessing/preprocess_and_augment_text.py",
       "files": [
         "datasets/text.zip",
         "datasets/splits.csv"
@@ -235,6 +241,7 @@
         "Completeness",
         "Usability"
       ],
+      "participant_backgrounds_doc": "docs/human-evaluation.md",
       "converter_script": "scripts/evaluation/convert_human_eval_excel.py",
       "field_mapping_example": "config/human_eval_field_mapping.example.json",
       "stats_script": "scripts/evaluation/human_eval_stats.py"

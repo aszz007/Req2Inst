@@ -201,12 +201,12 @@ def run_single_model(expert_type, test_data, args):
     return _run_or_load(cache_subdir, filename, _run, args)
 
 
-def _metrics_from_cache(cached):
+def _metrics_from_cache(cached, use_bertscore=True):
     if cached is None:
         return {}
     preds = [s['prediction'] for s in cached['samples']]
     refs = [s['reference'] for s in cached['samples']]
-    return compute_all_metrics(preds, refs, use_bertscore=False)
+    return compute_all_metrics(preds, refs, use_bertscore=use_bertscore)
 
 
 def _is_full_run_cache(cache_subdir, filename):
@@ -308,8 +308,10 @@ def run(args):
         except Exception as e:
             logger.error(f'加载 {et} 数据失败: {e}')
 
-    # 1. 匹配专家（MoE-4对角线）
-    logger.info('\n--- MoE-4: 匹配专家 ---')
+    use_bertscore = not getattr(args, 'no_bertscore', False)
+
+    # 1. 匹配专家（Multi-Expert-4 对角线）
+    logger.info('\n--- Multi-Expert-4: 匹配专家 ---')
     matched_rougeL = {}
     matched_f1 = {}
     for et in SPECIALIZED_TYPES:
@@ -321,7 +323,7 @@ def run(args):
             continue
         try:
             cached = run_matched_expert(et, test_datasets[et], args)
-            m = _metrics_from_cache(cached)
+            m = _metrics_from_cache(cached, use_bertscore=use_bertscore)
             q = m.get('generation_quality', {})
             b = m.get('binary_classification', {})
             results['matched_expert'][et] = {
@@ -353,7 +355,7 @@ def run(args):
                 continue
             try:
                 cached = run_cross_domain(expert_type, eval_domain, test_datasets[eval_domain], args)
-                m = _metrics_from_cache(cached)
+                m = _metrics_from_cache(cached, use_bertscore=use_bertscore)
                 q = m.get('generation_quality', {})
                 key = f'{expert_type}_on_{eval_domain}'
                 cross_domain_rougeL[key] = q.get('rougeL', 0)
@@ -376,7 +378,7 @@ def run(args):
         else:
             try:
                 cached = run_general_via_text_expert(test_datasets['general'], args)
-                m = _metrics_from_cache(cached)
+                m = _metrics_from_cache(cached, use_bertscore=use_bertscore)
                 q = m.get('generation_quality', {})
                 b = m.get('binary_classification', {})
                 moe3_general_rougeL = q.get('rougeL', 0)
@@ -405,7 +407,7 @@ def run(args):
             continue
         try:
             cached = run_single_model(et, test_datasets[et], args)
-            m = _metrics_from_cache(cached)
+            m = _metrics_from_cache(cached, use_bertscore=use_bertscore)
             q = m.get('generation_quality', {})
             b = m.get('binary_classification', {})
             results['single_model'][et] = {
@@ -427,10 +429,10 @@ def run(args):
         try:
             cached_general = load_predictions_cache(CACHE_DIR / 'lora_moe', 'general_predictions.json')
             if cached_general:
-                m = _metrics_from_cache(cached_general)
+                m = _metrics_from_cache(cached_general, use_bertscore=use_bertscore)
                 moe4_general_rougeL = m.get('generation_quality', {}).get('rougeL', 0)
                 moe4_general_f1 = m.get('binary_classification', {}).get('f1_score', 0)
-                logger.info(f'MoE-4 general(matched): ROUGE-L={moe4_general_rougeL:.4f}')
+                logger.info(f'Multi-Expert-4 (Hard) general(matched): ROUGE-L={moe4_general_rougeL:.4f}')
             else:
                 logger.warning('lora_moe/general缓存未找到，MoE-4 general分设为0')
         except Exception as e:
@@ -451,14 +453,13 @@ def run(args):
     single_f1 = np.mean(single_f1_list) if single_f1_list else 0
 
     arch_scores = {
-        'MoE-4': {'rougeL': moe4_rougeL, 'f1': moe4_f1},
-        'MoE-3': {
+        'Multi-Expert-4 (Hard)': {'rougeL': moe4_rougeL, 'f1': moe4_f1},
+        'Multi-Expert-3': {
             'rougeL': moe3_rougeL,
             'f1': moe3_f1,
-            'note': 'General domain routed to TextExpert (largest share in general training set). '
-                    'Scores are four-domain averages: text/image/flowchart matched + general-via-text.'
+            'note': 'Three-expert ablation without the General expert (General test routed to TextExpert fallback).'
         },
-        'Single': {'rougeL': single_rougeL, 'f1': single_f1},
+        'LoRA (Unified)': {'rougeL': single_rougeL, 'f1': single_f1},
     }
     results['architecture_comparison'] = arch_scores
 

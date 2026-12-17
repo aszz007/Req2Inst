@@ -37,30 +37,42 @@ class InstructionGenerator:
     def __init__(
             self,
             lora_weights_dir: Optional[str] = None,
-            base_models_dir: Optional[str] = None
+            base_models_dir: Optional[str] = None,
+            routing_strategy: Optional[str] = None,
+            router_checkpoint: Optional[str] = None,
+            base_model_path: Optional[str] = None,
+            fusion_mode: str = 'logit',
     ):
         """
-        初始化指令生成器
+        初始化 Req2Inst 指令生成器
 
         Args:
-            lora_weights_dir: LoRA权重目录(None则使用配置)
-            base_models_dir: 基础模型目录(None则使用配置)
+            lora_weights_dir: LoRA 权重目录（None 则使用配置 checkpoints/lora_moe）
+            base_models_dir: 基础模型目录（None 则使用配置）
+            routing_strategy: 路由策略（'top2_weighted' | 'top2_equal' | 'top1' | 'hard'；
+                              提供 router_checkpoint 时默认 'top2_weighted' 输出级 Logit 融合）
+            router_checkpoint: MLP Router 检查点路径（.pt）
+            base_model_path: Qwen3-8B 基础模型路径
+            fusion_mode: 输出融合空间（默认 'logit'，对应论文 Eq. 5）
         """
         path_cfg = get_path_config()
 
         if lora_weights_dir is None:
-            # Use checkpoints/lora_moe/ as the standard weights directory per framework
             lora_weights_dir = str(path_cfg.PROJECT_ROOT / 'checkpoints' / 'lora_moe')
         if base_models_dir is None:
             base_models_dir = str(path_cfg.BASE_MODELS_DIR)
 
-        # 初始化MoE模型
         self.moe_model = MoEModel(
             lora_weights_dir=lora_weights_dir,
-            base_models_dir=base_models_dir
+            base_models_dir=base_models_dir,
+            routing_strategy=routing_strategy,
+            router_checkpoint=router_checkpoint,
+            base_model_path=base_model_path,
+            fusion_mode=fusion_mode,
         )
 
-        logger.info("指令生成器初始化完成")
+        logger.info("Req2Inst 指令生成器初始化完成")
+        logger.info(f"路由策略: {self.moe_model.routing_strategy} (fusion_mode={fusion_mode})")
         logger.info(f"LoRA权重目录: {lora_weights_dir}")
         logger.info(f"基础模型目录: {base_models_dir}")
 

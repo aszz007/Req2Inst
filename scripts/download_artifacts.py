@@ -97,9 +97,13 @@ def main() -> int:
         ]
 
     if args.list or (args.group is None and not args.artifact and args.release is None):
+        shown_tags = {item.get("release_tag", manifest["release_tag"]) for item in artifacts}
         tags = manifest.get("releases", [{"tag": manifest["release_tag"], "url": manifest["release_url"]}])
         for rel in tags:
-            print(f"Release {rel['tag']} ({rel['url']})")
+            if rel["tag"] in shown_tags:
+                print(f"Release {rel['tag']} ({rel['url']})")
+        if not args.include_development and args.group != "adapters-bf16":
+            print("Note: Development-only RoutingDev archives (including v1.0.2) are hidden by default; pass --include-development to list all releases.")
         print()
         print(f"{'Release':<8} {'Group':<20} {'Size (MB)':>10}  {'Artifact Name':<48} {'Extraction Path'}")
         print("-" * 124)

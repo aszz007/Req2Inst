@@ -601,6 +601,100 @@ class PublicRepoVerificationTest(unittest.TestCase):
             self.assertEqual(len(item["sha256"]), 64)
             self.assertGreater(item["file_size"], 0)
 
+    def test_manuscript_preprocessing_augmentation_and_rubric(self):
+        from src.preprocessing.text_preprocessing import (
+            AugmentationQualityFilter,
+            BackTranslator,
+            TextDataAugmenter,
+            TextRankExtractor,
+            preprocess_requirement_text,
+        )
+
+        text = (
+            "The system shall authenticate users with username and password before granting access. "
+            "All authentication attempts must be logged for security auditing. "
+            "Invalid login credentials shall trigger an error message without revealing which field failed. "
+            "The system supports password reset via verified email tokens."
+        )
+        condensed = TextRankExtractor().extract(text, top_k=2)
+        self.assertTrue(condensed and len(condensed) < len(text))
+        parsed = preprocess_requirement_text(text, top_k_sentences=2)
+        self.assertIn("dependency_analysis", parsed)
+        self.assertTrue(parsed["dependency_analysis"]["core_elements"])
+
+        base_rows = [
+            {"source_id": "s1", "Low_Requirements": "The system shall authenticate users before granting access."},
+            {"source_id": "s2", "Low_Requirements": "The application shall store audit logs securely."},
+            {"source_id": "s3", "Low_Requirements": "The platform shall validate input data before processing."},
+        ]
+        aug = TextDataAugmenter(
+            perturbation_ratio=0.2,
+            seed=42,
+            back_translator=BackTranslator(translator_fn=lambda s: f"Paraphrased: {s}"),
+        )
+        out = aug.augment_dataset(base_rows, target_size=6)
+        self.assertEqual(len(out), 6)
+        self.assertEqual(sum(1 for r in out if r["is_augmented"] == "true"), 3)
+        self.assertTrue(all(r["source_id"] in {"s1", "s2", "s3"} for r in out))
+
+        retained, discarded = AugmentationQualityFilter.filter_reviewed_rows(
+            [
+                {"source_id": "s1", "S_sem": 2, "S_ling": 2, "S_rel": 2},
+                {"source_id": "s2", "S_sem": 2, "S_ling": 1, "S_rel": 2},
+                {"source_id": "s3", "S_sem": 1, "S_ling": 1, "S_rel": 2},
+            ],
+            threshold=5,
+        )
+        self.assertEqual([r["source_id"] for r in retained], ["s1", "s2"])
+        self.assertEqual([r["source_id"] for r in discarded], ["s3"])
+        with self.assertRaises(ValueError):
+            AugmentationQualityFilter.evaluate_scores(3, 2, 2)
+
+    def test_manuscript_vision_routing_baselines_and_human_eval_doc(self):
+        from config.settings import get_vision_model_config
+        from models.prompt_templates.image_template import ImageInstructionTemplate
+        from src.baselines.zero_shot import APIZeroShotGenerator
+        from src.instruction_generation.quality_validator import QualityValidator
+        from src.routing.moe_model import MoEModel
+
+        self.assertEqual(get_vision_model_config("blip2").get_model_name(), "BLIP-2 (Salesforce/blip2-opt-2.7b)")
+        self.assertEqual(get_lora_config("flowchart").rank, 96)
+        self.assertEqual(get_lora_config("flowchart").alpha, 192)
+
+        ui_prompt = ImageInstructionTemplate.build_ui_prompt(
+            {"description": "Login webpage", "details": {"page_modules": ["header", "login form"], "ui_components": ["input", "button"]}}
+        )
+        self.assertIn("page_modules", ui_prompt)
+        self.assertIn("frontend software engineering", ui_prompt)
+
+        # Manuscript Section 3.2 example omits optional 'In this task,' prefix and must score 1.0 format validity
+        manuscript_example = (
+            "Definition: Implement a user authentication function that verifies the username and password before granting access to the system.\n"
+            "Emphasis & Caution: Ensure that both credentials are verified and that system access is granted only after successful authentication.\n"
+            "Things to Avoid: Avoid bypassing username or password verification or granting system access before successful authentication."
+        )
+        vres = QualityValidator().validate_instruction(manuscript_example)
+        self.assertTrue(vres.is_valid)
+        self.assertEqual(vres.format_score, 1.0)
+
+        # Table 2 external zero-shot API generator dry-run across all 4 models
+        for model_id in APIZeroShotGenerator.MANUSCRIPT_API_MODELS.values():
+            out = APIZeroShotGenerator(model_id).generate("The system shall log errors.", dry_run=True)
+            self.assertIn("Definition:", out)
+            self.assertIn("Things to Avoid:", out)
+
+        # MoEModel routing strategy validation
+        moe = MoEModel(routing_strategy="top2_weighted")
+        self.assertEqual(moe.routing_strategy, "top2_weighted")
+        with self.assertRaises(ValueError):
+            MoEModel(routing_strategy="invalid_strategy")
+
+        # Human evaluation doc must list all 11 anonymized raters and contain zero email addresses
+        he_doc = (REPO_ROOT / "docs" / "human-evaluation.md").read_text(encoding="utf-8")
+        for pid in [f"P{i:02d}" for i in range(1, 12)]:
+            self.assertIn(pid, he_doc)
+        self.assertNotIn("@", he_doc)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -456,7 +456,7 @@ def _run_ablation_ensemble(
     _POST_OOD_CACHE_THRESHOLD = 0.95
 
     from rouge_score import rouge_scorer as rs_mod
-    _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=True)
+    _scorer = rs_mod.RougeScorer(['rougeL'], use_stemmer=False)
 
     # ── Stage 1: 分类样本 ──
     sample_meta = []

@@ -119,13 +119,13 @@ THROUGHPUT_BATCH = {
 METHOD_LABELS = {
     'bm25': 'BM25',
     'lsa': 'LSA',
-    'template': 'Template',
+    'template': 'Template Filling',
     'zeroshot': 'Zero-Shot',
-    'lora_moe': 'LoRA-MoE',
-    'lora_single': 'LoRA-Single',
+    'lora_moe': 'Multi-Expert LoRA',
+    'lora_single': 'LoRA',
     'p_tuning': 'P-Tuning v2',
     'prompt_tuning': 'Prompt Tuning',
-    'full_finetuning': 'Full FT',
+    'full_finetuning': 'LoRA (Legacy High-Rank Proxy)',
 }
 
 CPU_METHODS = {'bm25', 'lsa', 'template'}

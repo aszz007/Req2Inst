@@ -24,8 +24,8 @@ Large model adapters, router checkpoints, historical use-case diagrams, and full
 
 ### Experiment Suite Distinction & Config Compatibility (Do Not Mix Across Suites)
 
-- **Framework defaults (`config/settings.py`)** match the manuscript Table 1 training setup (`r=64`, `alpha=128`, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16+TF32` training, `FP16` inference, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3`/`4`; Router AdamW `5e-4`; `Budget-Matched` `r=256`, `Modality-ID` `r=64`).
-- **All archived Release `v1.0.0` and `v1.0.1` adapters below** were actually trained with the 4 attention projections `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (never labeled as all-linear-layer trained). PEFT reads each checkpoint's `target_modules` automatically from its `adapter_config.json`; pass the matching `--precision` flag (`nf4` or `bf16`) during inference.
+- **Framework defaults (`config/settings.py`)** match the manuscript Table 1 training setup (`r=64`, `alpha=128`, `dropout=0.05`, all 7 linear layers, effective batch `16`, `BF16+TF32` training, `FP16` inference, Fused AdamW, lr `2e-4`, Cosine, 10% warmup, max `10` epochs, early stopping patience `3`/`4`; Router AdamW `5e-4`; `Budget-Matched` `r=256`, `Modality-ID` `r=64`; optional `flowchart` preset `r=96, alpha=192` matching Table 9).
+- **Archived Release `v1.0.0` and `v1.0.1` adapters** were trained with the 4 attention projection layers `['q_proj', 'k_proj', 'v_proj', 'o_proj']` (matching manuscript Section 3.3.2; PEFT reads `target_modules` automatically from each checkpoint's `adapter_config.json`). Framework inference (`exp10_weighted_output.py` / `LanguageModel`) uses `--precision fp16` by default (`--precision bf16` for unquantized BF16, `--precision fp32` on CPU).
 
 RoutingDev is archived separately. Use `--include-development` for a historical inventory. Default lists and bulk downloads exclude those six assets.
 
@@ -58,7 +58,7 @@ The following working directories are ignored by Git and populated locally by sc
 
 | Directory | Populated By |
 | --- | --- |
-| `base_models/` | Hugging Face downloads (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `FacebookAI/roberta-large`) |
+| `base_models/` | Hugging Face downloads (`Qwen/Qwen3-8B`, `Qwen/Qwen3-VL-8B-Instruct`, `Salesforce/blip2-opt-2.7b`, `FacebookAI/roberta-large`) |
 | `data/` | `scripts/preprocessing/build_general_dataset.py` and `scripts/preprocessing/download_coco_images.py` |
 | `checkpoints/` | `scripts/download_artifacts.py --group adapters-*` or local training |
 | `outputs/` | `scripts/download_artifacts.py --group caches` or local evaluation runs |
@@ -68,4 +68,4 @@ The following working directories are ignored by Git and populated locally by sc
 
 - Source code in this repository is licensed under the [Apache License 2.0](../LICENSE).
 - Raw MS COCO 2017 images are fetched directly from official MS COCO mirrors under the MS COCO Terms of Use / Flickr licenses via `scripts/preprocessing/download_coco_images.py`.
-- Human evaluation materials are hosted on Zenodo (`https://zenodo.org/records/24889963`, DOI `10.5281/zenodo.24889963`) and are not duplicated in Git. Use the offline allow-list converter `scripts/evaluation/convert_human_eval_excel.py` with `config/human_eval_field_mapping.example.json` to strip any non-allowlisted respondent columns locally before running `scripts/evaluation/human_eval_stats.py`.
+- Human evaluation evaluator backgrounds and protocol are documented in [human-evaluation.md](human-evaluation.md); raw questionnaires and rating sheets are hosted on Zenodo (`https://zenodo.org/records/24889963`, DOI `10.5281/zenodo.24889963`) and are not duplicated in Git. Use the offline allow-list converter `scripts/evaluation/convert_human_eval_excel.py` with `config/human_eval_field_mapping.example.json` to strip any non-allowlisted respondent columns locally before running `scripts/evaluation/human_eval_stats.py`.

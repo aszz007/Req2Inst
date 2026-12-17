@@ -454,6 +454,17 @@ class VisionModel:
                 "error": str(e)
             }
 
+    def recognize_ui_screenshot(self, image_path: str, prompt: Optional[str] = None) -> Dict:
+        """
+        识别 UI 设计截图（Design2Code / 网页截图，论文 Section 3.1.2 & 4.2 使用 Qwen3-VL-8B 提取页面模块与核心 UI 组件）
+        """
+        if prompt is None:
+            prompt = ImageInstructionTemplate.get_recognition_prompt("ui_screenshot")
+        result = self.recognize_image(image_path, prompt=prompt)
+        result["image_source"] = "ui_screenshot"
+        result["vision_backend"] = "qwen3_vl"
+        return result
+
     def recognize_flowchart(self, flowchart_path: str, max_retries: int = 2, prompt: Optional[str] = None,
                       streaming: Optional[bool] = None) -> Dict:
         """
@@ -995,3 +1006,116 @@ class VisionModel:
             'current_path': self.current_lora_path,
             'base_model': self.model_path
         }
+
+
+class Blip2VisionModel:
+    """BLIP-2 离线视觉预处理封装（论文 Section 3.1.2 / Section 4.2 / Table 1）。
+
+    用于对 MS COCO 开放域图像执行离线视觉实体与场景属性提取，并输出与
+    `ImageInstructionTemplate` 兼容的结构化 JSON 描述（不参与后续 LLM 训练或推理）。
+    """
+
+    def __init__(self, model_path: Optional[str] = None, device: Optional[str] = None):
+        path_cfg = get_path_config()
+        vision_cfg = get_vision_model_config("blip2")
+        device_cfg = get_device_config()
+
+        if model_path is not None:
+            self.model_path = str(model_path)
+        elif path_cfg.BLIP2_MODEL_PATH.exists():
+            self.model_path = str(path_cfg.BLIP2_MODEL_PATH)
+        else:
+            self.model_path = vision_cfg.blip2_model_id
+
+        self.model_name = "BLIP-2"
+        self.version = "blip2"
+        self.device = device or device_cfg.get_device()
+        self.processor = None
+        self.model = None
+        self._load_base_model()
+
+    def get_model_info(self) -> dict:
+        return {
+            "version": self.version,
+            "model_name": self.model_name,
+            "model_path": self.model_path,
+            "device": self.device,
+        }
+
+    def _load_base_model(self) -> None:
+        from transformers import Blip2ForConditionalGeneration, Blip2Processor
+
+        dtype = torch.float16 if str(self.device).startswith("cuda") else torch.float32
+        self.processor = Blip2Processor.from_pretrained(self.model_path)
+        self.model = Blip2ForConditionalGeneration.from_pretrained(
+            self.model_path,
+            torch_dtype=dtype,
+            low_cpu_mem_usage=True,
+        )
+        self.model.to(self.device)
+        self.model.eval()
+        for param in self.model.parameters():
+            param.requires_grad = False
+        logger.info(f"BLIP-2 模型加载成功: {self.model_path} ({dtype})")
+
+    def _ask(self, image, prompt: Optional[str] = None, max_new_tokens: int = 80) -> str:
+        inputs = (
+            self.processor(images=image, text=prompt, return_tensors="pt")
+            if prompt
+            else self.processor(images=image, return_tensors="pt")
+        )
+        dtype = torch.float16 if str(self.device).startswith("cuda") else torch.float32
+        inputs = {
+            k: (v.to(self.device, dtype=dtype) if v.is_floating_point() else v.to(self.device))
+            for k, v in inputs.items()
+        }
+        with torch.no_grad():
+            generated_ids = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
+        return self.processor.batch_decode(generated_ids, skip_special_tokens=True)[0].strip()
+
+    def recognize_image(self, image_path: str) -> Dict:
+        """使用 BLIP-2 提取 MS COCO 图像的描述、主要目标实体、场景类型与空间关系。"""
+        from PIL import Image
+
+        try:
+            image = Image.open(image_path).convert("RGB")
+            description = self._ask(image, prompt=None, max_new_tokens=64)
+            objects_raw = self._ask(
+                image,
+                prompt="Question: List the main visible objects in this image separated by commas. Answer:",
+                max_new_tokens=64,
+            )
+            scene = self._ask(
+                image,
+                prompt="Question: What type of scene or setting is shown in this image? Answer:",
+                max_new_tokens=32,
+            )
+            spatial = self._ask(
+                image,
+                prompt="Question: Describe the spatial arrangement of the main objects in this image. Answer:",
+                max_new_tokens=64,
+            )
+            objects = [obj.strip(" .") for obj in re.split(r"[,;/]+", objects_raw) if obj.strip(" .")]
+            return {
+                "description": description,
+                "details": {
+                    "objects": list(dict.fromkeys(objects)),
+                    "scene": scene or "general scene",
+                    "spatial_info": spatial,
+                },
+                "image_source": "coco",
+                "vision_backend": "blip2",
+                "confidence": 1.0,
+                "recognition_status": "success",
+            }
+        except Exception as exc:
+            logger.error(f"BLIP-2 图像识别失败: {exc}")
+            return {
+                "description": "",
+                "details": {"objects": [], "scene": "unknown", "spatial_info": ""},
+                "image_source": "coco",
+                "vision_backend": "blip2",
+                "confidence": 0.0,
+                "recognition_status": "failed",
+                "error": str(exc),
+            }

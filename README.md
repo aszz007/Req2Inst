@@ -8,21 +8,21 @@ Req2Inst is a multi-expert LoRA framework for transforming multimodal software r
 
 Req2Inst processes three requirement modalities and supports both modality-specific and mixed-modality (**General**) workloads:
 
-- **Text:** natural-language software requirements (`2,472` samples across 6 software requirement corpora).
-- **Image:** visual requirements converted to structured JSON descriptions by `Qwen/Qwen3-VL-8B-Instruct` (`1,000` samples backed by MS COCO 2017 image IDs and SHA-256 manifests).
-- **FlowChart:** procedural workflow diagrams across 10 software engineering domains (`1,500` swimlane activity diagrams rendered with PlantUML, paired with structured JSON and reference instructions).
+- **Text:** natural-language software requirements (`2,472` samples across 6 software requirement corpora: `GANNT`, `WARC`, `CCHIT`, `InfusionPump`, `CM1`, and `MODIS`), supported by TextRank sentence extraction, dependency parsing, Algorithm 1 augmentation (`RSR`, `BT`, `RWS`), and three-criterion manual quality filtering (`src/preprocessing/text_preprocessing.py`).
+- **Image:** visual requirements (`1,000` samples). The manuscript framework supports two complementary visual preprocessing pipelines: **UI design screenshots** (`Design2Code` + webpage captures processed with `Qwen/Qwen3-VL-8B-Instruct` to extract page module structures and UI components) and **MS COCO open-domain images** (processed with `BLIP-2` or `Qwen/Qwen3-VL-8B-Instruct` to extract visual entities and attributes). The repository-tracked `datasets/image/` snapshot preserves the 1,000-row MS COCO structured JSON archive unmodified.
+- **FlowChart:** procedural workflow diagrams across 10 software engineering domains (`1,500` diagrams = 75 Simple, 60 Medium, 15 Complex per domain, inspired by Roboflow UML use-case structures and processed with `Qwen/Qwen3-VL-8B-Instruct`).
 - **General:** partition-wise union of all three modalities (`4,972` samples = `3,978` Train / `497` Validation / `497` Test).
 
 Every instruction follows the three-part schema:
 
-- **Definition:** imperative statement describing the primary task objective (begins with `In this task,`).
+- **Definition:** concise imperative statement describing the primary task objective (dataset templates conventionally begin with `In this task,`).
 - **Emphasis & Caution:** mandatory constraints, prerequisites, or visual cues (`-` when none apply).
 - **Things to Avoid:** prohibited actions or distractors (`-` when none apply).
 
 Core routing and fusion methods included in this repository:
 
-- **Official Paper Entrypoint — Multi-Expert LoRA with MLP Top-2 Output-Level Logit Fusion:** `Qwen/Qwen3-8B` paired with four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`), a sample-level `MLP Router` selecting the Top-2 experts, normalizing their two probabilities, and combining their output logits before decoding (`src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`). `Top-1`, `Top-2 Equal`, and `Top-2 Weighted` share the exact same expert pool and decoding settings and are cleanly separated from `Hard` routing, `Oracle` evaluation bounds, probability-space mixture (`--fusion-mode probability`), and legacy parameter-space adapter merging (`src/routing/soft_router.py`).
-- **Extended Fusion Pipeline (`cross64`, `Beam-A1S`, `FB-Whole-MBR`):** independent entrypoint (`scripts/evaluation/run_comparison.py`, `src/experiments/`) implementing 64-token prefix set-ranking (`cross64`), section-aware token probability mixtures (`A1-equal`, `A1S`), beam search (`Tier 2: Beam-A1S`), and family-balanced whole-instruction Minimum Bayes Risk consensus (`Tier 3: FB-Whole-MBR`, plus `RawPool-MBR`, `Pair-MBR`, `Solo-A-MBR`).
+- **Primary Manuscript Architecture — Multi-Expert LoRA (`Multi-Expert-4`) with MLP Router Top-2 Output-Level Logit Fusion (`Output Ensemble`):** `Qwen/Qwen3-8B` paired with four independently trained LoRA experts (`Text`, `Image`, `FlowChart`, `General`) and a sample-level `MLP Router` selecting the Top-2 experts, normalizing their probabilities, and combining their output logits before decoding ($\mathbf{z}'_t = \sum_{i \in \mathcal{S}} \alpha_i \mathbf{z}_{i,t}$; `src/routing/moe_model.py`, `src/routing/weighted_output.py`, `scripts/evaluation/experiments/exp10_weighted_output.py`). Supports `Output Ensemble` (`Top-2 Weighted`), `Top-2 Equal`, `Learned Router` (`Top-1`), and `Hard Routing`, kept strictly separate from legacy parameter-space merging (`src/routing/soft_router.py`).
+- **Optional Extended Consensus-Fusion Suite (`cross64`, `Beam-A1S`, `FB-Whole-MBR`):** standalone extended research pipeline (`scripts/evaluation/run_comparison.py`, `src/experiments/`) implementing 64-token prefix set-ranking (`cross64`), section-aware token probability mixtures (`A1-equal`, `A1S`), beam search (`Beam-A1S`), and family-balanced whole-instruction MBR consensus (`FB-Whole-MBR`). These extended ablations are separate from the main manuscript's MLP Top-2 logit fusion method.
 
 ## 2. Installation
 
@@ -112,7 +112,8 @@ Base models are downloaded directly from Hugging Face under their upstream licen
 | Role | Model ID | Source |
 | --- | --- | --- |
 | Base LLM | `Qwen/Qwen3-8B` | https://huggingface.co/Qwen/Qwen3-8B |
-| Visual Model (JSON extraction & Direct VLM) | `Qwen/Qwen3-VL-8B-Instruct` | https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct |
+| Visual Model (UI Screenshots, FlowCharts, & VLM Baselines) | `Qwen/Qwen3-VL-8B-Instruct` | https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct |
+| Visual Model (Open-Domain MS COCO Offline Extraction) | `Salesforce/blip2-opt-2.7b` (`BLIP-2`) | https://huggingface.co/Salesforce/blip2-opt-2.7b |
 | Semantic Metric Backbone (BERTScore) | `FacebookAI/roberta-large` | https://huggingface.co/FacebookAI/roberta-large |
 
 ## 6. Trained Adapters and Router Checkpoints
@@ -150,16 +151,31 @@ New training runs use BF16 with TF32 enabled. GPU inference uses FP16. Archived 
 
 ## 7. Inference
 
-Run end-to-end instruction generation on local inputs (`inputs/text/`, `inputs/image/`, `inputs/flowchart/`):
+Run end-to-end instruction generation on local inputs (`inputs/text/`, `inputs/image/`, `inputs/flowchart/`), supporting both **MLP Top-2 Output-Level Logit Fusion** (`top2_weighted`, manuscript main method) and **Hard Routing** (`hard`):
 
 ```bash
-python scripts/inference/generate_instructions.py --input-dir inputs --output-format json
+# Primary manuscript method: MLP Router Top-2 output-level logit fusion
+python scripts/inference/generate_instructions.py \
+  --input-dir inputs \
+  --routing-strategy top2_weighted \
+  --router-checkpoint path/to/mlp_router.pt \
+  --output-format json
+
+# Rule-based Hard Routing (no router checkpoint required)
+python scripts/inference/generate_instructions.py --input-dir inputs --routing-strategy hard --output-format json
 ```
 
-Run visual-to-JSON recognition standalone (`Qwen/Qwen3-VL-8B-Instruct`):
+Run offline preprocessing standalone (TextRank + dependency parsing + Algorithm 1 augmentation, `BLIP-2` for MS COCO images, `Qwen3-VL-8B` for Design2Code UI screenshots & FlowCharts):
 
 ```bash
-python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image
+# Text preprocessing, Algorithm 1 augmentation (RSR/BT/RWS), and S_total >= 5 rubric filter
+python scripts/preprocessing/preprocess_and_augment_text.py preprocess --input-csv path/to/text.csv --output-json outputs/text_preprocessed.json
+
+# Offline image recognition (BLIP-2 for MS COCO; Qwen3-VL-8B for UI screenshots)
+python scripts/preprocessing/raw_to_interim/image/recognize_image.py --source-type coco --backend blip2 --single path/to/coco_image.jpg
+python scripts/preprocessing/raw_to_interim/image/recognize_image.py --source-type ui_screenshot --backend qwen3_vl --single path/to/ui_screenshot.png
+
+# Offline FlowChart recognition (Qwen3-VL-8B)
 python scripts/inference/recognize_inputs.py --input path/to/diagram.png --type flowchart
 ```
 
@@ -247,19 +263,20 @@ See [experiment metadata](config/experiments_catalog.json) and [archive coverage
 
 | Research Question / Experiment | Primary Script | Checkpoints / Release Group | Cache Suite |
 | --- | --- | --- | --- |
-| RQ1: Baselines (BM25, LSA, Template, Zero-Shot, Multi-Expert) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (5 local methods; 4 commercial API baselines unavailable) |
-| RQ2: Budget-Matched, Unified, Modality-ID, Direct VLM and JSON controls | `scripts/evaluation/run_comparison.py` | `adapters-v4` | `caches-revision-v4-nf4.zip` (Test) |
-| RQ2: Historical fine-tuning comparisons | `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` (historical splits) |
-| Multi-Expert-3 vs Multi-Expert-4 & Cross-Domain Matrix | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| LoRA Hyperparameter Sensitivity (Text & FlowChart) | `exp4_lora_hyperparameter_optimization.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| Data Efficiency & Few-Shot Learning | `exp5_data_efficiency_analysis.py`, `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
-| Inference Latency & VRAM | `exp8_inference_efficiency.py`, `scripts/evaluation/run_comparison.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` |
-| Routing and fusion | `exp10_weighted_output.py` (MLP implementation), `scripts/evaluation/run_comparison.py` (extended suite) | `adapters-v4` | `caches-revision-v4-nf4.zip` (extended suite only) |
-| Paired analyses within the archived Test cohort | `scripts/evaluation/statistical_analysis.py` | CPU | `caches-revision-v4-nf4.zip` |
+| RQ1 (Table 2): Baselines (`BM25`, `LSA`, `Template Filling`, `Zero-Shot` LLMs, `Multi-Expert LoRA`) | `scripts/evaluation/experiments/exp1_baseline_comparison.py` (`--include-api-baselines` for external API LLMs) | `adapters-legacy` / `adapters-v4` | `caches-legacy-exp1-to-exp10.zip` (5 local methods; 4 external API baselines configurable via env vars) |
+| RQ2 (Table 3): `LoRA (Unified)`, `LoRA (Task-Specific)`, `LoRA (Budget-Matched)`, `LoRA (Modality-ID)`, `VLM (Direct)`, `VLM (JSON)` | `scripts/evaluation/run_comparison.py` | `adapters-v4` | `caches-revision-v4-nf4.zip` (Test) |
+| RQ2 (Table 3): Historical fine-tuning comparisons (`Prompt Tuning`, `P-Tuning v2`, `LoRA`) | `scripts/evaluation/experiments/exp2_compare_finetuning_methods.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` (historical splits) |
+| RQ3 (Tables 5–6): `Multi-Expert-3` vs `Multi-Expert-4` (`Hard` & `Top-2`), Cross-Domain Matrix, `Adapted MoA` | `scripts/evaluation/experiments/exp3_moe_architecture_validation.py`, `scripts/evaluation/run_comparison.py` | `adapters-legacy`, `adapters-v4` | `caches-legacy-exp1-to-exp10.zip`, `caches-revision-v4-nf4.zip` |
+| RQ4 (Tables 7–9): LoRA Hyperparameter Sensitivity (Text & FlowChart) & Data Scale | `exp4_lora_hyperparameter_optimization.py`, `exp5_data_efficiency_analysis.py`, `exp7_flowchart_hyperparameter_optimization.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
+| RQ5 (Fig. 5): Few-Shot Prompting vs `Multi-Expert LoRA` | `exp6_fewshot_vs_finetuning.py` | `adapters-legacy` | `caches-legacy-exp1-to-exp10.zip` |
+| RQ6 (Tables 10–13): Routing Strategies (`Hard`, `Learned Router` Top-1, `Output Ensemble` Top-2 Equal/Weighted), Inference Efficiency | `exp9_routing_strategy.py`, `exp10_weighted_output.py`, `exp8_inference_efficiency.py` | `adapters-v4`, `adapters-legacy` | `caches-revision-v4-nf4.zip` (extended suite) / `caches-legacy-exp1-to-exp10.zip` |
+| Paired Statistical Significance (Table 4 / Bootstrap CI, Paired t, Cluster t, Holm) | `scripts/evaluation/statistical_analysis.py` | CPU | `caches-revision-v4-nf4.zip` |
 
 ## 11. Human Evaluation
 
-The human evaluation questionnaire, ratings, and case study materials are archived publicly on Zenodo:
+The anonymized backgrounds of all **11** evaluators (**4** industry practitioners and **7** postgraduate students), rating protocol, Likert dimensions (**Clarity**, **Completeness**, **Usability**), and statistical analysis procedures are documented in **[docs/human-evaluation.md](docs/human-evaluation.md)**.
+
+The raw questionnaire, individual rating sheets, and case study materials are archived publicly on Zenodo:
 
 - **Zenodo record:** https://zenodo.org/records/24889963 (DOI: `10.5281/zenodo.24889963`)
 
@@ -284,4 +301,4 @@ Raw spreadsheets from Zenodo are linked directly rather than duplicated in Git.
 - **Source code:** [Apache License 2.0](LICENSE).
 - **Datasets & third-party models:** Text requirement corpora (`datasets/text.zip`), MS COCO 2017 images (`datasets/image/manifest.csv`), PlantUML / Roboflow structural references, and pretrained base models (`Qwen3-8B`, `Qwen3-VL-8B-Instruct`, `roberta-large`) remain subject to their respective upstream licenses and terms of use.
 - **Citation:** See [CITATION.cff](CITATION.cff).
-- **Documentation index:** See [docs/README.md](docs/README.md), [docs/reproducibility.md](docs/reproducibility.md), [docs/data-and-artifacts.md](docs/data-and-artifacts.md), and [docs/prompts.md](docs/prompts.md).
+- **Documentation index:** See [docs/README.md](docs/README.md), [docs/reproducibility.md](docs/reproducibility.md), [docs/data-and-artifacts.md](docs/data-and-artifacts.md), [docs/prompts.md](docs/prompts.md), and [docs/human-evaluation.md](docs/human-evaluation.md).

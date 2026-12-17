@@ -46,18 +46,19 @@ class ModelConfig:
 
 @dataclass
 class VisionModelConfig:
-    """视觉模型版本配置"""
+    """视觉模型配置（论文 Table 1：Qwen3-VL-8B 用于 UI 设计截图与 FlowChart，BLIP-2 用于 MS COCO 图像）"""
 
-    # 统一使用Qwen3-VL-8B
+    # 主视觉语言模型：Qwen3-VL-8B-Instruct；开放域图像描述模型：BLIP-2
     version: str = "qwen3"
+    blip2_model_id: str = "Salesforce/blip2-opt-2.7b"
 
-    # 支持的版本列表
+    # 支持的视觉后端列表
     SUPPORTED_VERSIONS: List[str] = None
 
     def __post_init__(self):
-        """初始化支持的版本列表"""
+        """初始化支持的视觉模型列表"""
         if self.SUPPORTED_VERSIONS is None:
-            self.SUPPORTED_VERSIONS = ["qwen3"]
+            self.SUPPORTED_VERSIONS = ["qwen3", "blip2"]
 
         # 验证版本
         if self.version not in self.SUPPORTED_VERSIONS:
@@ -68,11 +69,13 @@ class VisionModelConfig:
 
     def get_model_name(self) -> str:
         """获取完整模型名称"""
+        if self.version == "blip2":
+            return "BLIP-2 (Salesforce/blip2-opt-2.7b)"
         return "Qwen3-VL-8B-Instruct"
 
     def get_model_size(self) -> str:
         """获取模型大小描述"""
-        return "8B"
+        return "2.7B" if self.version == "blip2" else "8B"
 
 class PathConfig:
     """路径配置类 - 管理所有项目路径"""
@@ -95,14 +98,20 @@ class PathConfig:
             'qwen3_8b': self.QWEN3_8B_PATH,
         }
 
-        # Qwen3-VL-8B模型路径（视觉模型，仅用于数据准备阶段的图像/FlowChart识别）
+        # Qwen3-VL-8B模型路径（用于 UI 设计截图与 FlowChart 离线结构化识别）
         self.QWEN_VL_3_PATH = (
                 self.BASE_MODELS_DIR / "qwen3-VL-8B" / "qwen" / "Qwen3-VL-8B-Instruct"
+        )
+
+        # BLIP-2模型路径（论文 Section 3.1.2 / Table 1：用于 MS COCO 开放域图像离线视觉实体提取）
+        self.BLIP2_MODEL_PATH = (
+                self.BASE_MODELS_DIR / "blip2-opt-2.7b"
         )
 
         # 视觉模型路径映射
         self.VISION_MODEL_PATHS = {
             'qwen3': self.QWEN_VL_3_PATH,
+            'blip2': self.BLIP2_MODEL_PATH,
         }
 
         # ==================== 数据相关路径 ====================
@@ -117,6 +126,8 @@ class PathConfig:
 
         # 原始数据默认测试目录（用于批量识别脚本）
         self.COCO_1K_DIR = self.RAW_IMAGE_DIR / "coco_1k"
+        self.COCO_500_DIR = self.RAW_IMAGE_DIR / "coco_500"
+        self.DESIGN2CODE_DIR = self.RAW_IMAGE_DIR / "design2code_500"
         self.ROBOFLOW_FLOWCHART_DIR = self.RAW_FLOWCHART_DIR / "roboflow_flowchart"
         self.MDPI_FLOWCHART_DIR = self.RAW_FLOWCHART_DIR / "mdpi_flowchart"
         self.FLOWCHART_IMAGES_DIR = self.RAW_FLOWCHART_DIR / "diagrams"
@@ -425,8 +436,13 @@ class LoRAConfig:
 
     @classmethod
     def get_attention_only_config(cls, rank: int = 64, alpha: int = 128, dropout: float = 0.05):
-        """历史已发布权重使用的 4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj）"""
+        """4 注意力投影层配置（q_proj/k_proj/v_proj/o_proj；对应论文 Section 3.3.2 及归档权重）"""
         return cls(rank=rank, alpha=alpha, dropout=dropout, target_modules=list(ATTENTION_TARGET_MODULES))
+
+    @classmethod
+    def get_flowchart_config(cls, rank: int = 96, alpha: int = 192, dropout: float = 0.05):
+        """FlowChart 高秩配置（对应论文 Section 4.2 / Table 9 的更高秩适配选项，默认 r=96, alpha=192）"""
+        return cls(rank=rank, alpha=alpha, dropout=dropout, target_modules=list(ALL_LINEAR_TARGET_MODULES))
 
     @classmethod
     def get_aggressive_config(cls):
@@ -614,33 +630,11 @@ class PromptTuningConfig:
 
 @dataclass
 class FullFineTuningConfig:
-    """全参数微调配置（用于对比实验）
+    """[历史高秩 LoRA 近似配置 / 非论文 Table 3 主基线]
 
-    保守高质量策略，优先训练质量和稳定性，适配RTX 4090 24GB显存。
-
-    策略设计（基于实际样本分析）：
-    - LoRA Rank: 16（高质量配置，损失仅5-10%）
-    - LoRA Alpha: 32（标准2倍rank配置）
-    - Target Modules: 仅attention层（节省40%显存）
-    - Max Seq Length: 2048（覆盖Text长样本+FlowChart中样本）
-    - Batch Size: 1（最保守配置）
-    - Gradient Accumulation: 16（有效batch=16，稳定训练）
-    - Gradient Checkpointing: 启用（节省约30%显存）
-    - BF16 + TF32 training, FP16 inference
-    - 内存碎片优化: 启用expandable_segments
-
-    样本覆盖率分析（基于实际数据集统计）：
-    - Text: 约90%完整（短样本~500 tokens全覆盖，长样本~3000 tokens部分截断）
-    - Image: 100%完整（最长约500 tokens）
-    - FlowChart: 约70%完整（短样本~600 tokens全覆盖，超长样本~7000 tokens严重截断）
-    - General: 约85%完整（混合数据集）
-
-    预期显存占用：15-18GB（安全边界，留5-6GB余量）
-    训练质量：相对理想配置损失5-10%（非常好）
-
-    注意：FlowChart超长样本（7000 tokens）无法在24GB显存上完整训练，
-         这是硬件物理限制，需要接受截断。如果发生OOM，
-         可降级使用get_memory_efficient_config()。
+    说明：尽管类名与历史脚本路径保留为 FullFineTuning 以兼容旧缓存，但实际采用的是
+    高秩 LoRA（r=64, alpha=128, 4 注意力层）近似，并非真实全参数微调；论文最新版 Table 3
+    已不包含 Full Fine-Tuning 基线。
     """
 
     # 使用高rank LoRA（保守高质量配置）
@@ -963,6 +957,8 @@ def get_lora_config(config_type: str = "conservative") -> LoRAConfig:
         return LoRAConfig.get_modality_id_config()
     if key == "attention_only":
         return LoRAConfig.get_attention_only_config()
+    if key == "flowchart":
+        return LoRAConfig.get_flowchart_config()
     if key == "aggressive":
         return LoRAConfig.get_aggressive_config()
     return LoRAConfig.get_conservative_config()
@@ -1076,12 +1072,14 @@ def get_model_config(version: str = None) -> ModelConfig:
 
 def get_vision_model_config(version: str = None) -> VisionModelConfig:
     """
-    获取视觉模型配置（始终返回Qwen3-VL-8B配置）
+    获取视觉模型配置（论文 Table 1：'qwen3' 为 Qwen3-VL-8B-Instruct，'blip2' 为 BLIP-2）
 
     Args:
-        version: 保留参数以维持接口兼容性，实际忽略（固定使用qwen3）
+        version: 'qwen3'（默认，用于 UI 截图与 FlowChart）或 'blip2'（用于 MS COCO 图像）
     """
     global _vision_model_config
+    if version is not None:
+        return VisionModelConfig(version=version)
     if _vision_model_config is None:
         _vision_model_config = VisionModelConfig()
     return _vision_model_config
@@ -1092,7 +1090,7 @@ def set_vision_model_version(version: str):
     切换视觉模型版本
 
     Args:
-        version: 当前仅支持 'qwen3'
+        version: 支持 'qwen3' (Qwen3-VL-8B-Instruct) 或 'blip2' (BLIP-2)
     """
     global _vision_model_config
     _vision_model_config = VisionModelConfig(version=version)

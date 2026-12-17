@@ -168,9 +168,9 @@ def main():
     parser = argparse.ArgumentParser(description='训练FlowChart专家（默认遵循论文 Table 1：BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）')
     parser.add_argument('--no_rtx4090_opt', action='store_true',
                         help='禁用RTX 4090优化（默认：自动检测）')
-    parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id', 'attention_only'),
+    parser.add_argument('--lora-preset', choices=('conservative', 'flowchart', 'budget_matched', 'modality_id', 'attention_only'),
                         default='conservative',
-                        help='LoRA 配置预设（默认 conservative: r=64 全线性层；attention_only 对应历史 4 投影层）')
+                        help='LoRA 配置预设（默认 conservative: Table 1 r=64 全线性层；flowchart: Table 9 r=96 全线性层；attention_only: 4 注意力层）')
     parser.add_argument('--effective-batch-size', type=int, default=16,
                         help='有效训练 batch size（默认: 16）')
     args = parser.parse_args()
