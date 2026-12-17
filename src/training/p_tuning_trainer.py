@@ -3,7 +3,7 @@ P-Tuning v2训练器 - P-Tuning v2方法的训练实现（对比实验）
 
 功能：
   - 支持四种专家类型（text, image, flowchart, general）
-  - 可选4bit量化训练
+  - 可选BF16 训练
   - P-Tuning v2配置（Prefix Tuning - 通过MLP编码器学习前缀表示）
   - 继承BaseTrainer的全部训练优化策略：
       - RTX 4090自动检测与优化
@@ -38,7 +38,7 @@ class PTuningTrainer(BaseTrainer):
     P-Tuning v2训练器 - 实现P-Tuning v2对比实验方法
 
     继承BaseTrainer，添加P-Tuning v2特有的：
-    - 可选4bit量化配置
+    - 可选BF16 配置
     - Prefix Tuning（Virtual Token + MLP编码器）参数配置
     - P-Tuning v2权重保存
 
@@ -50,7 +50,7 @@ class PTuningTrainer(BaseTrainer):
                  expert_type: str,
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
-                 use_4bit: bool = True,
+                 use_4bit: bool = False,
                  use_rtx4090_optimization: bool = True,
                  debug_samples: bool = False):
         """
@@ -60,7 +60,7 @@ class PTuningTrainer(BaseTrainer):
             expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/p_tuning/{expert_type}_expert/）
-            use_4bit: 是否使用4bit量化训练
+            use_4bit: 兼容参数，必须为 False
             use_rtx4090_optimization: 是否启用RTX 4090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
         """
@@ -106,7 +106,7 @@ class PTuningTrainer(BaseTrainer):
         # P-Tuning v2专用：减少dataloader workers以节省系统内存
         self.reduced_workers = True
 
-        logger.info(f"4bit量化: {use_4bit}")
+        logger.info("BF16 training with TF32 enabled")
         logger.info(f"P-Tuning v2配置: virtual_tokens={self.num_virtual_tokens}, "
                     f"encoder_hidden_size={self.encoder_hidden_size}, "
                     f"prefix_projection={self.prefix_projection}")

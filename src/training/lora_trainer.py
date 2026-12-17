@@ -3,7 +3,7 @@ LoRA训练器 - LoRA-MoE方法的训练实现
 
 功能：
   - 支持四种专家类型（text, image, flowchart, general）
-  - 4bit量化训练
+  - BF16 训练
   - LoRA微调配置
   - 自动选择target_modules
 
@@ -32,7 +32,7 @@ class LoRATrainer(BaseTrainer):
     LoRA训练器 - 实现LoRA-MoE方法
 
     继承BaseTrainer，添加LoRA特有的：
-    - 4bit量化配置
+    - BF16 配置
     - LoRA参数配置（默认使用exp4搜索得到的最优值：rank=64, alpha=128）
     - target_modules自动选择
     - LoRA权重保存
@@ -81,7 +81,7 @@ class LoRATrainer(BaseTrainer):
             else self.train_cfg.batch_size * self.train_cfg.gradient_accumulation_steps
         )
 
-        logger.info(f"4bit量化: {use_4bit} (BF16={self.train_cfg.bf16}, TF32={self.train_cfg.tf32})")
+        logger.info("BF16 training with TF32 enabled")
         logger.info(f"LoRA配置: rank={self.lora_rank}, alpha={self.lora_alpha}, dropout={self.lora_dropout}")
         logger.info(f"Target modules: {self.target_modules}")
         logger.info("训练稳定性配置:")

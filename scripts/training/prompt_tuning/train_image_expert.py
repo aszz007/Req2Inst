@@ -90,10 +90,6 @@ def validate_environment() -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description='使用Prompt Tuning训练图像专家')
-    parser.add_argument('--use_4bit', action='store_true', default=True,
-                        help='使用4bit量化训练（默认：True）')
-    parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='不使用4bit量化')
     parser.add_argument('--no_rtx4090_opt', action='store_true',
                         help='禁用RTX 4090优化（默认：自动检测）')
     args = parser.parse_args()
@@ -117,7 +113,7 @@ def main():
     try:
         trainer = PromptTuningTrainer(
             expert_type='image',
-            use_4bit=args.use_4bit,
+            use_4bit=False,
             use_rtx4090_optimization=use_rtx4090_opt
         )
     except Exception as e:

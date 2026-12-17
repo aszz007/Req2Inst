@@ -435,7 +435,7 @@ class HiddenStateExtractor:
 
     使用示例：
         from models.language_model import LanguageModel
-        lm = LanguageModel(use_4bit=True)
+        lm = LanguageModel(use_4bit=False)
         extractor = HiddenStateExtractor(lm.model, lm.tokenizer)
         features = extractor.extract(inputs, batch_size=4)
         # features.shape == (N, 4096)

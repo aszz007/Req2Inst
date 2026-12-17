@@ -4,7 +4,7 @@ Full Fine-tuning训练器 - 高rank LoRA配置（Full Fine-tuning对比基线）
 功能：
   - 支持四种专家类型（text, image, flowchart, general）
   - 使用rank=16的高质量LoRA作为Full Fine-tuning对比基线
-  - 可选4bit量化训练
+  - 可选BF16 训练
   - 仅覆盖attention层（节省显存）
   - 继承BaseTrainer的全部训练优化策略：
       - RTX 4090自动检测与优化
@@ -22,7 +22,7 @@ Full Fine-tuning训练器 - 高rank LoRA配置（Full Fine-tuning对比基线）
   - Max Seq Length: 768（由_get_max_seq_length统一管理）
   - Batch Size: 按expert类型自适应
   - Gradient Checkpointing: 由TrainingArguments统一启用
-  - 4bit量化: 启用（模型占用约4-5GB）
+  - BF16 + TF32 training
   - 内存碎片优化: 启用expandable_segments
 
 作者：Training System
@@ -48,7 +48,7 @@ class FullFineTuningTrainer(BaseTrainer):
     Full Fine-tuning训练器 - 使用标准rank LoRA（显存优化版）
 
     继承BaseTrainer，添加Full Fine-tuning特有的：
-    - 可选4bit量化配置
+    - 可选BF16 配置
     - 标准rank LoRA配置（rank=8）
     - 覆盖attention层（移除FFN节省显存）
     - 激进的显存优化策略
@@ -62,7 +62,7 @@ class FullFineTuningTrainer(BaseTrainer):
                  expert_type: str,
                  base_model_path: Optional[str] = None,
                  output_dir: Optional[str] = None,
-                 use_4bit: bool = True,
+                 use_4bit: bool = False,
                  use_rtx4090_optimization: bool = True,
                  debug_samples: bool = True):
         """
@@ -72,7 +72,7 @@ class FullFineTuningTrainer(BaseTrainer):
             expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
             base_model_path: 基础模型路径（None则从配置获取）
             output_dir: 输出目录（None则使用checkpoints/full_finetuning/{expert_type}_expert/）
-            use_4bit: 是否使用4bit量化训练
+            use_4bit: 兼容参数，必须为 False
             use_rtx4090_optimization: 是否启用RTX 4090优化
             debug_samples: 是否在训练开始前打印前3个训练样本（默认开启）
         """
@@ -108,7 +108,7 @@ class FullFineTuningTrainer(BaseTrainer):
         # 使用统一的序列长度管理（由base_trainer的_get_max_seq_length()决定）
         self.train_cfg.max_seq_length = self._get_max_seq_length()
 
-        logger.info(f"4bit量化: {use_4bit}")
+        logger.info("BF16 training with TF32 enabled")
         logger.info(f"Full Fine-tuning配置: rank={self.lora_rank}, alpha={self.lora_alpha}")
         logger.info(f"Max seq length: {self.train_cfg.max_seq_length}")
         logger.info(f"Target modules: {self.target_modules}")
@@ -175,13 +175,6 @@ class FullFineTuningTrainer(BaseTrainer):
 
             if not self._load_base_model(self.use_4bit):
                 return False
-
-            if torch.cuda.is_available() and self.use_4bit:
-                allocated = torch.cuda.memory_allocated() / 1024**3
-                if allocated > 8.0:
-                    logger.error(f"警告: 4bit量化可能未生效，模型占用{allocated:.2f}GB，预期应<6GB")
-                else:
-                    logger.info(f"4bit量化正常: 模型占用{allocated:.2f}GB")
 
             # 配置LoRA（高rank版本，作为Full Fine-tuning对比基线）
             logger.info(f"配置Full Fine-tuning LoRA（rank={self.lora_rank}）...")

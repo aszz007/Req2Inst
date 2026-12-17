@@ -68,7 +68,7 @@ def _get_expert(expert_type, lora_path=None):
         'text': TextExpert, 'image': ImageExpert,
         'flowchart': FlowChartExpert, 'general': GeneralExpert
     }[expert_type]
-    return cls(lora_path=lora_path, use_4bit=True)
+    return cls(lora_path=lora_path, use_4bit=False)
 
 
 def _load_test_data(expert_type):
@@ -596,7 +596,7 @@ def run_phase2(args, phase1_results=None):
     # 加载基础模型和所有adapter
     logger.info("\n加载基础模型...")
     from models.language_model import LanguageModel
-    lm = LanguageModel(use_4bit=True)
+    lm = LanguageModel(use_4bit=False)
 
     soft_router = SoftRouter(
         base_model=lm.model,

@@ -124,7 +124,7 @@ def run_inference_for_method_expert(method, expert_type, test_data, args):
     ckpt_path = METHOD_CKPT_MAP[method](expert_type)
 
     ExpertClass = _get_expert_class(expert_type)
-    use_4bit = method not in METHODS_REQUIRE_FP16
+    use_4bit = False
     expert = ExpertClass(lora_path=ckpt_path, use_4bit=use_4bit)
     # Soft prompt methods (p_tuning/prompt_tuning) require batch_size=1.
     # Their virtual tokens are position-sensitive; padding in larger batches

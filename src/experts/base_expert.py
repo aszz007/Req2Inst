@@ -43,7 +43,7 @@ class BaseExpert(ABC):
                  expert_name: str,
                  base_model_path: str,
                  lora_path: Optional[str] = None,
-                 use_4bit: bool = True,
+                 use_4bit: bool = False,
                  version: Optional[str] = None):
         """
         初始化专家
@@ -52,7 +52,7 @@ class BaseExpert(ABC):
             expert_name: 专家名称(如'text_expert', 'image_expert')
             base_model_path: 基础模型路径
             lora_path: LoRA权重路径(None则不加载)
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
             version: 模型版本标识（可选，用于日志区分）
         """
         self.expert_name = expert_name
@@ -787,7 +787,7 @@ Things to Avoid: {avoid}"""
         self.unload_model()
 
     @classmethod
-    def load_shared_base_model(cls, base_model_path: str, use_4bit: bool = True) -> bool:
+    def load_shared_base_model(cls, base_model_path: str, use_4bit: bool = False) -> bool:
         """
         加载共享的基础模型（所有专家共用）
 
@@ -796,7 +796,7 @@ Things to Avoid: {avoid}"""
 
         Args:
             base_model_path: 基础模型路径
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
 
         Returns:
             bool: 是否加载成功

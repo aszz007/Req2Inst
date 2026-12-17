@@ -158,8 +158,6 @@ def environment(args):
     import torch
 
     packages = ['torch', 'transformers', 'peft', 'accelerate']
-    if args.precision == 'nf4':
-        packages.append('bitsandbytes')
     return {
         'packages': {name: importlib.metadata.version(name) for name in packages},
         'device': torch.cuda.get_device_name() if args.device == 'cuda' else 'cpu',
@@ -170,7 +168,7 @@ def environment(args):
 def load_decoder(args):
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from src.routing.weighted_output import WeightedDecoder
 
@@ -178,14 +176,10 @@ def load_decoder(args):
         raise RuntimeError('CUDA requested but PyTorch cannot access it')
     if args.device == 'cpu' and args.precision != 'fp32':
         raise ValueError('CPU execution requires --precision fp32')
-    dtype = {'fp16': torch.float16, 'nf4': torch.float16, 'bf16': torch.bfloat16, 'fp32': torch.float32}[args.precision]
-    config = {}
-    if args.precision == 'nf4':
-        config['quantization_config'] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype,
-                                                           bnb_4bit_use_double_quant=True, bnb_4bit_quant_type='nf4')
+    dtype = {'fp16': torch.float16, 'bf16': torch.bfloat16, 'fp32': torch.float32}[args.precision]
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True, padding_side='left')
     base = AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=dtype,
-                                                device_map={'': args.device}, **config)
+                                                device_map={'': args.device})
     model = PeftModel.from_pretrained(base, _resolve_adapter_dir(args.adapters, 'text'), adapter_name='text', local_files_only=True)
     for expert in EXPERTS[1:]:
         model.load_adapter(_resolve_adapter_dir(args.adapters, expert), adapter_name=expert, local_files_only=True)
@@ -547,9 +541,9 @@ def main():
     parser.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
     parser.add_argument(
         '--precision',
-        choices=('fp16', 'bf16', 'nf4', 'fp32'),
+        choices=('fp16', 'bf16', 'fp32'),
         default='fp16',
-        help='Inference precision (fp16 matches manuscript Table 1; use bf16 for Round 1 BF16 adapters or nf4 for 4-bit NF4 adapters)',
+        help='Use fp16 for manuscript inference, fp32 on CPU',
     )
     parser.add_argument(
         '--fusion-mode',

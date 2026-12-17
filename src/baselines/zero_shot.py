@@ -115,7 +115,7 @@ class ZeroShotGenerator:
     def __init__(
         self,
         base_model_path: str = None,
-        use_4bit: bool = True,
+        use_4bit: bool = False,
         max_new_tokens: Optional[int] = None
     ):
         """

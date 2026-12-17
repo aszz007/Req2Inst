@@ -115,10 +115,6 @@ def main():
     """主训练流程"""
     # 解析命令行参数
     parser = argparse.ArgumentParser(description='训练LoRA-Single统一模型')
-    parser.add_argument('--use_4bit', action='store_true', default=True,
-                        help='使用4bit量化训练（默认：True）')
-    parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='不使用4bit量化')
     args = parser.parse_args()
 
     # 打印标题
@@ -158,7 +154,7 @@ def main():
         trainer = LoRATrainer(
             expert_type='general',
             method_name='lora_single',
-            use_4bit=args.use_4bit,
+            use_4bit=False,
             use_rtx4090_optimization=use_rtx4090_opt,
             use_domain_templates=True
         )

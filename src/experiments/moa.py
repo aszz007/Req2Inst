@@ -11,7 +11,7 @@ from .prompts import encode, prompt
 DOMAINS = ("text", "image", "uml")
 
 
-def make(base, work):
+def make(base, work, *, training=False):
     import torch
 
     from models.language_model import LanguageModel
@@ -19,9 +19,10 @@ def make(base, work):
     from .moa_model import MoA
 
     torch.manual_seed(42)
-    lm = LanguageModel(str(base), use_4bit=True)
-    if not lm.model.is_loaded_in_4bit:
-        raise RuntimeError("MoA requires NF4")
+    if training:
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+    lm = LanguageModel(str(base), weight_dtype=torch.bfloat16 if training else torch.float16)
     aliases = work / "MoA" / "Init"
     aliases.mkdir(parents=True, exist_ok=True)
     for domain in DOMAINS:
@@ -69,7 +70,7 @@ def train(base, work, val, smoke=False):
     out.mkdir(exist_ok=True)
     if (out / "Finished.json").is_file():
         return
-    lm, model = make(base, work)
+    lm, model = make(base, work, training=True)
     lm.tokenizer.padding_side = "right"
     tr = partition("train")
     trrefs, valrefs = references("train"), references("val")
@@ -171,7 +172,7 @@ def train(base, work, val, smoke=False):
             epoch=state["step"] / steps_per_epoch,
             trainable_parameters=sum(p.numel() for p in parameters.values()),
             flops_base_token_proxy=6 * sum(p.numel() for p in model.base.parameters()) * state["tokens"],
-            flops_note="Stored parameter numel proxy; NF4 storage packing and adapter FLOPs are not normalized here",
+            flops_note="Stored parameter numel proxy; adapter FLOPs are not normalized here",
         ),
     )
 

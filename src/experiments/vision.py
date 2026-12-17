@@ -149,7 +149,7 @@ def paired(language, processor, assets, rows, folder, messages):
                 atomic(folder / f"{i:04d}.json", {"row_id": rid, "columns": pairs[rid]})
 
 
-"""Run the common specific VLM comparison with historical quantization and sampling."""
+"""Run the common specific VLM comparison with FP16 inference."""
 
 
 def messages(row, mode, image):
@@ -173,7 +173,7 @@ def messages(row, mode, image):
 
 def run(base, work, part, rows):
     import torch
-    from transformers import BitsAndBytesConfig, Qwen3VLForConditionalGeneration
+    from transformers import Qwen3VLForConditionalGeneration
 
     from models.language_model import LanguageModel
 
@@ -188,21 +188,13 @@ def run(base, work, part, rows):
     if not pending:
         return
     processor = load_qwen3vl_processor(base)
-    quant = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_compute_dtype=torch.float16,
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_quant_type="nf4",
-    )
     model = Qwen3VLForConditionalGeneration.from_pretrained(
-        str(base), quantization_config=quant, device_map={"": 0}, local_files_only=True
+        str(base), torch_dtype=torch.float16, device_map={"": 0}, local_files_only=True
     ).eval()
-    if not model.is_loaded_in_4bit:
-        raise RuntimeError("VLM was not loaded in NF4")
     language = LanguageModel.__new__(LanguageModel)
     language.tokenizer = processor.tokenizer
     language.model = model
-    language.use_4bit = True
+    language.use_4bit = False
     if processor.tokenizer.pad_token_id is None:
         processor.tokenizer.pad_token = "<|endoftext|>"
     processor.tokenizer.padding_side = "left"

@@ -23,7 +23,6 @@ from abc import ABC, abstractmethod
 from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
-    BitsAndBytesConfig,
     TrainingArguments,
     Trainer,
     TrainerCallback
@@ -35,7 +34,7 @@ from config.settings import (
     get_device_config,
     get_model_config
 )
-from peft import prepare_model_for_kbit_training
+
 from src.training.data_loader import (
     TextDatasetLoader,
     ImageDatasetLoader,
@@ -334,16 +333,15 @@ class BaseTrainer(ABC):
         加载基础模型和Tokenizer（所有微调方法共用）
 
         负责：
-        - 4bit量化配置（可选）
+        - BF16 training
         - AutoModelForCausalLM加载
         - Qwen3-8B思考模式禁用
-        - prepare_model_for_kbit_training（4bit量化后必须调用）
         - Tokenizer加载与pad_token设置
 
         子类在 setup_model() 中调用此方法后，仅需追加各自的PEFT配置。
 
         Args:
-            use_4bit: 是否启用4bit量化
+            use_4bit: legacy flag, must be False
 
         Returns:
             bool: 是否成功
@@ -351,17 +349,9 @@ class BaseTrainer(ABC):
         try:
             logger.info("加载基础模型...")
 
-            use_bf16 = bool(getattr(self.train_cfg, 'bf16', True) or self.use_rtx4090_optimization)
-            load_dtype = torch.bfloat16 if use_bf16 else torch.float16
-            quantization_config = None
             if use_4bit:
-                quantization_config = BitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_compute_dtype=load_dtype,
-                    bnb_4bit_use_double_quant=True,
-                    bnb_4bit_quant_type="nf4"
-                )
-                logger.info("启用4bit量化 (NF4)")
+                raise ValueError("Use an unquantized base model for BF16 training")
+            load_dtype = torch.bfloat16
 
             model_kwargs = {
                 'pretrained_model_name_or_path': self.base_model_path,
@@ -373,11 +363,8 @@ class BaseTrainer(ABC):
                 # p_tuning and prompt_tuning which disable gradient checkpointing,
                 # causing full attention activations to remain in GPU memory.
                 # SDPA is built into PyTorch >= 2.0, requires no extra packages,
-                # and is compatible with 4bit quantization and all PEFT methods.
                 'attn_implementation': 'sdpa',
             }
-            if quantization_config:
-                model_kwargs['quantization_config'] = quantization_config
 
             self.model = AutoModelForCausalLM.from_pretrained(**model_kwargs)
 
@@ -387,18 +374,6 @@ class BaseTrainer(ABC):
                     logger.info("Qwen3-8B: 禁用思考模式（enable_thinking=False）")
                 else:
                     logger.info("Qwen3-8B: 模型不支持enable_thinking配置，跳过")
-
-            if use_4bit:
-                # Certain PEFT methods (e.g. PrefixTuning) raise ValueError if gradient
-                # checkpointing is already enabled on the base model when get_peft_model()
-                # is called. When the subclass sets disable_gradient_checkpointing=True,
-                # skip enabling GC here so that PEFT initialisation succeeds. The subclass
-                # is then responsible for enabling GC on the PEFT-wrapped model afterwards.
-                use_gc_for_kbit = not getattr(self, 'disable_gradient_checkpointing', False)
-                self.model = prepare_model_for_kbit_training(
-                    self.model,
-                    use_gradient_checkpointing=use_gc_for_kbit
-                )
 
             logger.info("加载Tokenizer...")
             self.tokenizer = AutoTokenizer.from_pretrained(
@@ -439,7 +414,7 @@ class BaseTrainer(ABC):
     def _get_max_seq_length(self) -> int:
         """
         根据专家类型和训练方法确定最大序列长度
-        4090 (24GB) 配合 batch_size=1, grad_accum=128, 4bit量化
+        根据训练配置选择批大小及梯度累积步数
         完全可以支持 2048 长度的训练。
         以前限制为 768/1024 会导致 FlowChart 专家 50% 以上的数据被截断，必须修正。
         【修改后】：统一所有方法使用 2048，确保公平性和数据完整性

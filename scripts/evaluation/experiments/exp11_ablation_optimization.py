@@ -323,7 +323,7 @@ def run_phase1(args):
     from peft import PeftModel
     from models.language_model import LanguageModel
 
-    lm = LanguageModel(use_4bit=True)
+    lm = LanguageModel(use_4bit=False)
     base_model = lm.model
     tokenizer = lm.tokenizer
 

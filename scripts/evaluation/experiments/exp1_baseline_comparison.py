@@ -150,7 +150,7 @@ def run_zeroshot(test_data, args):
         return cached
 
     logger.info('零样本: 加载模型并生成...')
-    generator = ZeroShotGenerator(use_4bit=True)
+    generator = ZeroShotGenerator(use_4bit=False)
     if not generator.load_model():
         logger.error('零样本模型加载失败')
         return None
@@ -187,7 +187,7 @@ def run_lora_moe(test_data, args):
     if args.test_mode:
         inputs, references = inputs[:10], references[:10]
 
-    expert = TextExpert(lora_path=None, use_4bit=True)
+    expert = TextExpert(lora_path=None, use_4bit=False)
     if not expert.load_model():
         logger.error('LoRA-MoE文本专家加载失败')
         return None

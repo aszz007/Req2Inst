@@ -62,11 +62,6 @@ def print_header():
 def main():
     """主训练流程"""
     parser = argparse.ArgumentParser(description='使用P-Tuning v2训练Text Expert')
-    parser.add_argument('--use_4bit', action='store_true', dest='use_4bit',
-                        help='使用4bit量化训练')
-    parser.add_argument('--no_4bit', action='store_false', dest='use_4bit',
-                        help='不使用4bit量化')
-    parser.set_defaults(use_4bit=True)
     args = parser.parse_args()
 
     # 打印标题
@@ -97,7 +92,7 @@ def main():
     try:
         trainer = PTuningTrainer(
             expert_type='text',
-            use_4bit=args.use_4bit,
+            use_4bit=False,
             use_rtx4090_optimization=use_rtx4090_opt
         )
     except Exception as e:

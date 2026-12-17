@@ -626,7 +626,7 @@ class FullFineTuningConfig:
     - Batch Size: 1（最保守配置）
     - Gradient Accumulation: 16（有效batch=16，稳定训练）
     - Gradient Checkpointing: 启用（节省约30%显存）
-    - 4bit量化: 启用（基础模型约4-5GB）
+    - BF16 + TF32 training, FP16 inference
     - 内存碎片优化: 启用expandable_segments
 
     样本覆盖率分析（基于实际数据集统计）：
@@ -834,15 +834,8 @@ class DeviceConfig:
         }
 
     def should_use_quantization(self) -> bool:
-        """
-        判断是否应该使用量化
-
-        Returns:
-            bool: True表示使用4bit量化，False表示使用fp16
-        """
-        # 高端GPU不使用量化（fp16即可）
-        # 其他GPU使用4bit量化（节省显存）
-        return not self.is_high_end_gpu
+        """Keep inference precision independent of GPU tier."""
+        return False
 
     def get_gpu_tier(self) -> str:
         """
@@ -1170,7 +1163,6 @@ def validate_config() -> tuple:
         'transformers': '模型加载',
         'torch': 'PyTorch框架',
         'peft': 'LoRA训练',
-        'bitsandbytes': '4bit量化'
     }
 
     for package, description in required_packages.items():

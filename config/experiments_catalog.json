@@ -22,19 +22,38 @@
   "datasets": {
     "text": {
       "total": 2472,
-      "splits": {"train": 1978, "val": 247, "test": 247},
+      "splits": {
+        "train": 1978,
+        "val": 247,
+        "test": 247
+      },
       "sources": 931,
-      "files": ["datasets/text.zip", "datasets/splits.csv"]
+      "files": [
+        "datasets/text.zip",
+        "datasets/splits.csv"
+      ]
     },
     "image": {
       "total": 1000,
-      "splits": {"train": 800, "val": 100, "test": 100},
+      "splits": {
+        "train": 800,
+        "val": 100,
+        "test": 100
+      },
       "source_dataset": "MS COCO 2017 (1,000 images with Qwen3-VL-8B-Instruct structured JSON and reference instructions)",
-      "files": ["datasets/image/image_dataset.zip", "datasets/image/manifest.csv", "scripts/preprocessing/download_coco_images.py"]
+      "files": [
+        "datasets/image/image_dataset.zip",
+        "datasets/image/manifest.csv",
+        "scripts/preprocessing/download_coco_images.py"
+      ]
     },
     "flowchart": {
       "total": 1500,
-      "splits": {"train": 1200, "val": 150, "test": 150},
+      "splits": {
+        "train": 1200,
+        "val": 150,
+        "test": 150
+      },
       "structure": "10 domains x (75 Simple, 60 Medium, 15 Complex)",
       "files": [
         "datasets/flowcharts/flowchart_dataset.zip",
@@ -47,7 +66,11 @@
     },
     "general": {
       "total": 4972,
-      "splits": {"train": 3978, "val": 497, "test": 497},
+      "splits": {
+        "train": 3978,
+        "val": 497,
+        "test": 497
+      },
       "construction": "Exact partition-wise union of Text, Image, and FlowChart splits via scripts/preprocessing/build_general_dataset.py"
     }
   },
@@ -58,7 +81,15 @@
         "rank": 64,
         "alpha": 128,
         "dropout": 0.05,
-        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ],
         "budget_matched_rank": 256,
         "budget_matched_alpha": 512,
         "modality_id_rank": 64,
@@ -69,16 +100,21 @@
         "precision": "BF16 + TF32",
         "inference_precision": "FP16",
         "optimizer": "adamw_torch_fused",
-        "learning_rate": 2e-4,
+        "learning_rate": 0.0002,
         "lr_scheduler": "cosine",
         "warmup_ratio": 0.1,
         "max_epochs": 10,
-        "early_stopping_patience": {"text": 3, "general": 3, "image": 4, "flowchart": 4}
+        "early_stopping_patience": {
+          "text": 3,
+          "general": 3,
+          "image": 4,
+          "flowchart": 4
+        }
       },
       "router": {
         "architecture": "MLP (4096 -> 512 -> 256 -> 4)",
         "optimizer": "AdamW",
-        "learning_rate": 5e-4,
+        "learning_rate": 0.0005,
         "top_k": 2,
         "fusion_mode": "output-level weighted logit fusion",
         "entrypoint": "scripts/evaluation/experiments/exp10_weighted_output.py"
@@ -112,7 +148,19 @@
         "RawPool-MBR",
         "FixedPairOracle",
         "FourExpertOracle"
-      ]
+      ],
+      "evaluation_scope": {
+        "partition": "Test",
+        "download_group": "revision-v4-caches",
+        "base_weight_quantization": "NF4 (4-bit, double quantization)",
+        "training_compute_dtype": "bfloat16",
+        "inference_compute_dtype": "float16",
+        "budget_controls": {
+          "step_matched": "matched-last",
+          "validation_selected": "matched"
+        },
+        "table_3_provenance": "Exact source of the published Budget-Matched row is unverified."
+      }
     },
     "round1_bf16_dev": {
       "description": "Secondary BF16 unquantized suite on source-isolated RoutingDev (n=497, 267 source groups; development partition, not independent Test), including leak-free MLP Router (Top-1, Top-2 Equal Logit, Top-2 Weighted Logit), expert-branch source-isolated Set-Ranker (R06), Budget-Matched r=256 controls (4ep unified & 8ep domain-specific), and cross64/Tier 2/Tier 3 fusion.",
@@ -145,7 +193,12 @@
         "DirectVLM",
         "ZeroShotJSON",
         "MoA"
-      ]
+      ],
+      "evaluation_scope": {
+        "partition": "RoutingDev",
+        "role": "development_only",
+        "eligible_for_independent_test": false
+      }
     },
     "historical_direct_vlm_and_diagrams": {
       "description": "Historical Exp2 visual cohort Direct VLM baseline (Image 100, FlowChart 150, General visual-only 232 = 94 Image + 138 FlowChart across 460 unique visual assets; NOT the new 497 split) paired with the 1,500 historical project-generated PlantUML use-case PNGs (v0-historical-usecase-png, byte-disjoint from the 1,500 swimlane activity diagrams in datasets/flowcharts/).",
@@ -177,7 +230,11 @@
       "doi": "10.5281/zenodo.24889963",
       "raters": 11,
       "instances": 100,
-      "dimensions": ["Clarity", "Completeness", "Usability"],
+      "dimensions": [
+        "Clarity",
+        "Completeness",
+        "Usability"
+      ],
       "converter_script": "scripts/evaluation/convert_human_eval_excel.py",
       "field_mapping_example": "config/human_eval_field_mapping.example.json",
       "stats_script": "scripts/evaluation/human_eval_stats.py"

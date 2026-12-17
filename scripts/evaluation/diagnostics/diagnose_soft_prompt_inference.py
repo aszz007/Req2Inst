@@ -2,7 +2,7 @@
 """
 Quick diagnostic script for p_tuning / prompt_tuning inference precision issue.
 
-Runs 5 samples with 4bit and FP16 configurations, then scores each config
+Runs 5 samples with FP16 inference, then scores the outputs
 to determine whether the checkpoint produces valid output in each mode.
 
 Usage:
@@ -113,7 +113,7 @@ def _score_output(text):
 
 
 def _run_config(expert_type, ckpt_path, samples, use_4bit):
-    label = '4bit' if use_4bit else 'FP16'
+    label = 'FP16'
     logger.info(f'  Loading with {label}...')
     expert = _load_expert(expert_type, ckpt_path, use_4bit)
     if expert is None:
@@ -155,8 +155,6 @@ def main():
     parser.add_argument('--expert-type', required=True, choices=['text', 'image', 'flowchart', 'general'])
     parser.add_argument('--n-samples', type=int, default=N_SAMPLES,
                         help='Number of test samples (default: 5)')
-    parser.add_argument('--skip-4bit', action='store_true',
-                        help='Skip 4bit test (saves time if you already know it fails)')
     args = parser.parse_args()
 
     cfg = get_path_config()
@@ -168,58 +166,10 @@ def main():
     samples = _load_samples(args.expert_type, args.n_samples)
     logger.info(f'Loaded {len(samples)} samples')
 
-    configs_to_test = []
-    if not args.skip_4bit:
-        configs_to_test.append(True)
-    configs_to_test.append(False)
-
-    report = {}
-    for use_4bit in configs_to_test:
-        label = '4bit' if use_4bit else 'FP16'
-        logger.info(f'\n{"="*60}')
-        logger.info(f'Testing config: {label}')
-        logger.info('='*60)
-        result = _run_config(args.expert_type, ckpt_path, samples, use_4bit)
-        if result:
-            report[label] = result
-
-    logger.info(f'\n{"="*60}')
-    logger.info('DIAGNOSIS SUMMARY')
-    logger.info('='*60)
-    for label, r in report.items():
-        verdict = 'PASS' if r['avg_score'] >= 2.5 else 'FAIL'
-        logger.info(f'  {label}: avg_score={r["avg_score"]:.1f}/4  [{verdict}]')
-
-    fp16_ok = report.get('FP16', {}).get('avg_score', 0) >= 2.5
-    bit4_result = report.get('4bit')
-    bit4_tested = bit4_result is not None
-    bit4_ok = bit4_tested and bit4_result.get('avg_score', 0) >= 2.5
-
-    logger.info('')
-    if not bit4_tested:
-        # 4bit was skipped via --skip-4bit
-        if fp16_ok:
-            logger.info('CONCLUSION: FP16 inference produces valid output (4bit skipped).')
-            logger.info('ACTION: Checkpoint is healthy under FP16.')
-            logger.info('        exp2_compare_finetuning_methods.py uses METHODS_REQUIRE_FP16')
-            logger.info('        to enforce FP16 for this method. Re-run exp2 with --force-regenerate.')
-        else:
-            logger.info('CONCLUSION: FP16 inference fails (4bit skipped). Checkpoint may be corrupt or undertrained.')
-            logger.info('ACTION: Check training logs for this method/expert. Consider retraining.')
-    elif not bit4_ok and fp16_ok:
-        logger.info('CONCLUSION: Soft prompt + 4bit quantization incompatible.')
-        logger.info('ACTION: Use FP16 inference for this method.')
-        logger.info('        exp2_compare_finetuning_methods.py already contains this fix via')
-        logger.info('        METHODS_REQUIRE_FP16 constant. Re-run exp2 with --force-regenerate.')
-    elif bit4_ok and fp16_ok:
-        logger.info('CONCLUSION: Both configs produce valid output.')
-        logger.info('ACTION: No change needed. Checkpoint is healthy.')
-    elif not bit4_ok and not fp16_ok:
-        logger.info('CONCLUSION: Both configs fail. Checkpoint may be corrupt or undertrained.')
-        logger.info('ACTION: Check training logs for this method/expert. Consider retraining.')
-    else:
-        logger.info('CONCLUSION: 4bit works but FP16 does not (unexpected).')
-        logger.info('ACTION: Keep using 4bit. Investigate FP16 memory or dtype issues.')
+    result = _run_config(args.expert_type, ckpt_path, samples, False)
+    if result:
+        verdict = "PASS" if result["avg_score"] >= 2.5 else "FAIL"
+        logger.info("FP16: avg_score=%.1f/4 [%s]", result["avg_score"], verdict)
 
 
 if __name__ == '__main__':

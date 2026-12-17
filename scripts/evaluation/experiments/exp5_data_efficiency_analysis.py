@@ -165,10 +165,10 @@ def run_inference(method, fraction, test_data, args):
 
     if method in ('lora_moe', 'full_finetuning'):
         from src.experts import TextExpert
-        expert = TextExpert(lora_path=str(ckpt_path), use_4bit=True)
+        expert = TextExpert(lora_path=str(ckpt_path), use_4bit=False)
     else:
         from src.experts import GeneralExpert
-        expert = GeneralExpert(lora_path=str(ckpt_path), use_4bit=True)
+        expert = GeneralExpert(lora_path=str(ckpt_path), use_4bit=False)
 
     if not expert.load_model():
         logger.error(f'{method}/{tag}: 模型加载失败')

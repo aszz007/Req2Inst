@@ -17,6 +17,7 @@ from transformers.masking_utils import (
 
 DOMAINS = ("text", "image", "uml")
 PROJECTIONS = ("q_proj", "k_proj", "v_proj", "o_proj")
+ALL_PROJECTIONS = PROJECTIONS + ("gate_proj", "up_proj", "down_proj")
 _dispatch = ContextVar("moa_dispatch")
 
 
@@ -69,12 +70,16 @@ class MoA(nn.Module):
         self.checkpoint_layers = True
         self.routers = nn.ModuleList()
         self.projections = []
+        targets = None
         for expert in DOMAINS:
             config = json.loads((adapters / f"{expert}_expert" / "adapter_config.json").read_bytes())
+            modules = set(config["target_modules"])
+            if targets is None:
+                targets = PROJECTIONS if modules == set(PROJECTIONS) else ALL_PROJECTIONS
             if (
                 config["r"] != rank
                 or config["lora_alpha"] != alpha
-                or set(config["target_modules"]) != set(PROJECTIONS)
+                or modules != set(targets)
                 or config.get("bias") != "none"
                 or config.get("use_dora")
                 or config.get("use_rslora")
@@ -91,9 +96,11 @@ class MoA(nn.Module):
             nn.init.normal_(router.weight, std=base.config.initializer_range)
             nn.init.zeros_(router.bias)
             self.routers.append(router)
-            for name in PROJECTIONS:
-                projection = getattr(layer.self_attn, name)
-                prefix = f"base_model.model.model.layers.{index}.self_attn.{name}"
+            for name in targets:
+                block = "self_attn" if name in PROJECTIONS else "mlp"
+                owner = getattr(layer, block)
+                projection = getattr(owner, name)
+                prefix = f"base_model.model.model.layers.{index}.{block}.{name}"
                 experts = [
                     (state.pop(f"{prefix}.lora_A.weight"), state.pop(f"{prefix}.lora_B.weight"))
                     for state in states
@@ -104,7 +111,7 @@ class MoA(nn.Module):
                 ):
                     raise ValueError(f"MoA tensor shape mismatch: {prefix}")
                 replacement = ExpertProjection(projection, experts, alpha / rank, dropout)
-                setattr(layer.self_attn, name, replacement)
+                setattr(owner, name, replacement)
                 self.projections.append(replacement)
         if any(states):
             raise ValueError("Unconsumed LoRA tensors")

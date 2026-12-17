@@ -78,7 +78,7 @@ def print_config(use_4bit: bool, use_rtx4090_opt: bool):
         print(f"  - Epochs: {train_cfg.num_epochs}")
         print(f"  - Learning Rate: {train_cfg.learning_rate}")
         print(f"  - Max Seq Length: {train_cfg.max_seq_length}")
-        print(f"  - 4bit量化: {use_4bit}")
+        print("  - BF16 + TF32")
         print(f"  - BF16混合精度: True")
         print(f"  - TF32加速: True")
         print(f"  - Fused优化器: True")
@@ -91,7 +91,7 @@ def print_config(use_4bit: bool, use_rtx4090_opt: bool):
         print(f"  - Epochs: {train_cfg.num_epochs}")
         print(f"  - Learning Rate: {train_cfg.learning_rate}")
         print(f"  - Max Seq Length: {train_cfg.max_seq_length}")
-        print(f"  - 4bit量化: {use_4bit}")
+        print("  - BF16 + TF32")
 
     print("-" * 80)
     print()
@@ -151,16 +151,11 @@ def main():
     """主训练流程"""
     # 解析命令行参数
     parser = argparse.ArgumentParser(description='训练图像专家（默认遵循论文 Table 1：BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）')
-    parser.add_argument('--use_4bit', action='store_true', dest='use_4bit',
-                        help='启用 4-bit NF4 量化训练（默认关闭，使用 BF16+TF32）')
-    parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='禁用 4-bit 量化，使用 BF16+TF32 训练（默认）')
     parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id', 'attention_only'),
                         default='conservative',
                         help='LoRA 配置预设（默认 conservative: r=64 全线性层；attention_only 对应历史 4 投影层）')
     parser.add_argument('--effective-batch-size', type=int, default=16,
                         help='有效训练 batch size（默认: 16）')
-    parser.set_defaults(use_4bit=False)
     args = parser.parse_args()
 
     # 打印标题
@@ -183,7 +178,7 @@ def main():
     try:
         trainer = LoRATrainer(
             expert_type='image',
-            use_4bit=args.use_4bit,
+            use_4bit=False,
             use_rtx4090_optimization=use_rtx4090_opt,
             lora_preset=args.lora_preset,
             effective_batch_size=args.effective_batch_size,

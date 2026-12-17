@@ -1,4 +1,4 @@
-"""NF4 model, templates, tokenization and generation."""
+"""FP16 model, templates, tokenization and generation."""
 
 import json
 
@@ -81,9 +81,7 @@ def load(base, paths, expert_names):
 
     from models.language_model import LanguageModel
 
-    lm = LanguageModel(str(base), use_4bit=True)
-    if not lm.use_4bit or not lm.model.is_loaded_in_4bit:
-        raise RuntimeError("Historical NF4 model is required")
+    lm = LanguageModel(str(base), use_4bit=False)
     names = list(expert_names)
     lm.model = PeftModel.from_pretrained(lm.model, str(paths / names[0]), adapter_name=names[0])
     for name in names[1:]:

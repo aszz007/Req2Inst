@@ -830,7 +830,7 @@ def _run_output_ensemble(router, features, general_test, args):
     from peft import PeftModel
     from models.language_model import LanguageModel
 
-    lm = LanguageModel(use_4bit=True)
+    lm = LanguageModel(use_4bit=False)
     base_model = lm.model
     tokenizer = lm.tokenizer
 
@@ -1627,7 +1627,7 @@ def _detect_template_from_prompt(prompt_str: str) -> str:
 
 
 _ENSEMBLE_BATCH_SIZE = 12  # RTX 4090 24 GB: batch=12 → KV Cache 约 2.5 GB，仍远低于预算
-# 说明：4090 24GB = 基础模型4bit ~10GB + 2专家KV Cache(B=12, seq≈1024) ~3GB → 峰值约13GB，安全
+
 
 # FlowChart参与组专用批大小：FlowChart输入平均1063 tokens，max_length=2048时KV Cache约为普通组的4倍，
 # batch=12会导致峰值约21GB（OOM），缩至6可将峰值降到约14GB，在安全边界内。
@@ -1855,7 +1855,7 @@ def _process_minibatch(
     #   flowchart   平均 1063 tokens（99%分位 1807），需要 2048
     # FlowChart JSON 被截断到 512 时，结构残缺（括号未闭合）、专家无法理解输入，
     # 导致 format_ok 仅 8%、ROUGE-L 仅 0.19，是 FlowChart 加权输出质量差的根本原因。
-    # 显存估算（4090 24GB）：4bit 基础模型 ~6GB + GQA(8头) + B=12 + seq=2048
+
     #   → KV Cache ~7.6GB，峰值约 13.6GB，安全。
     _EXPERT_MAX_LENGTH = {'text': 512, 'image': 768, 'flowchart': 2048, 'general': 768}
     tokenize_max_length = max(

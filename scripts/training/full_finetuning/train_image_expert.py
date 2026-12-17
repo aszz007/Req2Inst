@@ -13,7 +13,7 @@ Full Fine-tuning Image Expert训练脚本（保守高质量策略）
   - Max Seq Length: 2048（Image数据集最长~500 tokens，100%覆盖）
   - Batch Size: 4（优化配置，数据最短）
   - Gradient Accumulation: 32（有效batch=128）
-  - 4bit量化 + Gradient Checkpointing
+  - BF16 + Gradient Checkpointing
   - 预期显存：13-15GB
 
 样本覆盖率：
@@ -56,10 +56,6 @@ def print_header():
 def main():
     """主训练流程"""
     parser = argparse.ArgumentParser(description='Full Fine-tuning Image Expert训练')
-    parser.add_argument('--use_4bit', action='store_true', default=True,
-                        help='使用4bit量化训练（默认：True）')
-    parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='不使用4bit量化')
     args = parser.parse_args()
 
     # 打印标题
@@ -78,7 +74,7 @@ def main():
     print(f"  - Max Seq Length: 2048 (Image数据集100%覆盖)")
     print(f"  - Batch Size: 4")
     print(f"  - Gradient Accumulation: 32 (有效batch=128)")
-    print(f"  - 4bit量化: {args.use_4bit}")
+    print("  - BF16 + TF32")
     print("说明：Image数据集最长~500 tokens，可完整覆盖")
     print("预期：显存13-15GB，质量损失5-10%")
     print("=" * 80)
@@ -88,7 +84,7 @@ def main():
     logger.info("初始化Full Fine-tuning Image Expert训练器...")
     trainer = FullFineTuningTrainer(
         expert_type='image',
-        use_4bit=args.use_4bit,
+        use_4bit=False,
         use_rtx4090_optimization=True,
     )
 

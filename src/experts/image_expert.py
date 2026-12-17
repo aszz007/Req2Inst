@@ -75,13 +75,13 @@ class ImageExpert(BaseExpert):
 
     def __init__(self,
                  lora_path: Optional[str] = None,
-                 use_4bit: bool = True):
+                 use_4bit: bool = False):
         """
         初始化图像专家
 
         Args:
             lora_path: LoRA权重路径(None则使用默认配置)
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
         """
         path_cfg = get_path_config()
 

@@ -155,7 +155,7 @@ def run_lora_moe(test_data, args):
 
     logger.info('LoRA-MoE: 执行文本专家推理...')
     from src.experts import TextExpert
-    expert = TextExpert(lora_path=None, use_4bit=True)
+    expert = TextExpert(lora_path=None, use_4bit=False)
     if not expert.load_model():
         return None
 
@@ -255,7 +255,7 @@ def run(args):
     }
 
     # 加载基础模型（用于所有few-shot推理）
-    generator = ZeroShotGenerator(use_4bit=True)
+    generator = ZeroShotGenerator(use_4bit=False)
     if not generator.load_model():
         logger.error('基础模型加载失败，无法进行少样本生成')
         return

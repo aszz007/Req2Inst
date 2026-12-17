@@ -181,7 +181,7 @@ def train(base, work, arm, smoke=False):
         "lora_moe" if arm in NAME[:4] else "lora_single",
         base_model_path=str(base),
         output_dir=str(dest),
-        use_4bit=True,
+        use_4bit=False,
         use_rtx4090_optimization=True,
         lora_rank=rank,
         lora_alpha=2 * rank,

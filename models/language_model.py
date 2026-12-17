@@ -2,7 +2,7 @@
 语言模型接口（重构版）
 功能：
   - 支持LoRA权重动态加载/卸载
-  - 4bit量化优化
+  - FP16 推理
   - 统一的generate接口
   - 基于Qwen3-8B（禁用思考模式）
 环境：instruction_generator（单一Conda环境，transformers==4.57.0）
@@ -15,7 +15,6 @@ import torch
 from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
-    BitsAndBytesConfig,
     LogitsProcessor,
     LogitsProcessorList,
 )
@@ -58,15 +57,15 @@ class SanitizeLogitsProcessor(LogitsProcessor):
 
 
 class LanguageModel:
-    """大语言模型类 - 支持4bit量化和LoRA动态加载"""
+    """大语言模型类 - 支持LoRA动态加载"""
 
-    def __init__(self, model_path: Optional[str] = None, use_4bit: bool = True):
+    def __init__(self, model_path: Optional[str] = None, use_4bit: bool = False, *, weight_dtype=None):
         """
         初始化语言模型
 
         Args:
             model_path: 模型本地路径（None则使用配置）
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
         """
         # 获取配置
         path_cfg = get_path_config()
@@ -87,14 +86,10 @@ class LanguageModel:
         self.device = device_cfg.get_device()
         self.device_cfg = device_cfg
 
-        # GPU性能检测和量化策略
-        # 调用方显式传入 use_4bit=True 时无条件启用4bit，避免 FP16 下 soft prompt 产生 NaN/inf
-        if self.device != "cuda":
-            self.use_4bit = False
-        elif use_4bit:
-            self.use_4bit = True
-        else:
-            self.use_4bit = device_cfg.should_use_quantization()
+        if use_4bit:
+            raise ValueError("Quantized loading is disabled for framework runs")
+        self.use_4bit = False
+        self.weight_dtype = torch.float16 if weight_dtype is None else weight_dtype
         self.gpu_tier = device_cfg.get_gpu_tier()
         self.is_high_end_gpu = device_cfg.is_high_end_gpu
 
@@ -108,7 +103,7 @@ class LanguageModel:
         logger.info(f"模型路径: {self.model_path}")
         logger.info(f"设备: {self.device}")
         logger.info(f"GPU信息: {device_cfg.get_gpu_info()}")
-        logger.info(f"量化策略: {'4bit量化' if self.use_4bit else 'FP16（无量化）'}")
+        logger.info(f"Model dtype: {self.weight_dtype}")
         logger.info(f"GPU配置: {self.gpu_tier.upper()}端GPU模式")
 
         self._load_base_model()
@@ -117,17 +112,6 @@ class LanguageModel:
         """加载基础模型"""
         try:
             logger.info("加载基础模型...")
-
-            # 4bit量化配置
-            if self.use_4bit and self.device == "cuda":
-                quantization_config = BitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_compute_dtype=torch.float16,
-                    bnb_4bit_use_double_quant=True,
-                    bnb_4bit_quant_type="nf4"
-                )
-            else:
-                quantization_config = None
 
             # 加载tokenizer
             self.tokenizer = AutoTokenizer.from_pretrained(
@@ -149,10 +133,9 @@ class LanguageModel:
             # 加载模型
             self.model = AutoModelForCausalLM.from_pretrained(
                 self.model_path,
-                quantization_config=quantization_config,
                 device_map=device_map,
                 trust_remote_code=True,
-                torch_dtype=torch.float16 if not self.use_4bit else None,
+                torch_dtype=self.weight_dtype,
                 low_cpu_mem_usage=True
             )
 
@@ -386,7 +369,7 @@ class LanguageModel:
 
     def _model_generate(self, inputs: dict, generation_config: dict) -> torch.Tensor:
         """
-        执行模型生成（统一处理4bit/FP16的精度分支）
+        执行模型生成
 
         Args:
             inputs: 编码后的输入
@@ -396,11 +379,7 @@ class LanguageModel:
             torch.Tensor: 生成的输出
         """
         with torch.no_grad():
-            if self.use_4bit:
-                return self.model.generate(**inputs, **generation_config)
-            else:
-                with torch.cuda.amp.autocast():
-                    return self.model.generate(**inputs, **generation_config)
+            return self.model.generate(**inputs, **generation_config)
 
     def _suppress_thinking(self, prompt: str) -> str:
         """
@@ -843,13 +822,13 @@ class InstructionGenerator:
     - 默认参数从 InferenceConfig 统一读取
     """
 
-    def __init__(self, model_path: Optional[str] = None, use_4bit: bool = True):
+    def __init__(self, model_path: Optional[str] = None, use_4bit: bool = False):
         """
         初始化指令生成器
 
         Args:
             model_path: 模型路径（None则使用配置）
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
         """
         self.language_model = LanguageModel(
             model_path=model_path,

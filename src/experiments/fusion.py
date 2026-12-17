@@ -99,45 +99,8 @@ class Backend(Cache):
     def validate_switch(self, ids):
         assert torch.is_inference_mode_enabled()
         self.model.eval()
-        from peft.tuners.lora.bnb import Linear4bit
-        from peft.tuners.tuners_utils import BaseTunerLayer
-
-        leaves = [m for m in self.model.modules() if isinstance(m, BaseTunerLayer)]
-        if not leaves or any(
-            type(m) != Linear4bit or m.merged or m.disable_adapters or not all(e in m.lora_A for e in EXPERTS)
-            for m in leaves
-        ):
-            return "native: unsupported layer"
-        if any(
-            c.modules_to_save or c.use_dora or c.use_rslora or c.is_prompt_learning
-            for c in self.model.peft_config.values()
-        ):
-            return "native: adapter variant"
-
-        def fast(e):
-            if self.model.active_adapter == e:
-                return
-            for m in leaves:
-                m._active_adapter = [e]
-            self.model.active_adapter = e
-            self.model.base_model.active_adapter = e
-
-        def probe(e):
-            t = torch.tensor([ids[:48]], device=self.device)
-            return self.forward(e, t, None).logits.detach().clone()
-
-        baseline = {e: probe(e) for e in EXPERTS}
-        self.switch = fast
-        try:
-            for e in EXPERTS:
-                out = probe(e)
-                if not torch.isfinite(out).all() or not torch.equal(baseline[e], out):
-                    raise ValueError("logit mismatch")
-        except (ValueError, AttributeError, RuntimeError) as err:
-            self.switch = self.model.set_adapter
-            self.switch(EXPERTS[0])
-            return "native: " + str(err)
-        return "cached NF4 leaves verified exact for all four experts"
+        self.switch = self.model.set_adapter
+        return "native: PEFT adapter switching"
 
 
 def generate(work, base):

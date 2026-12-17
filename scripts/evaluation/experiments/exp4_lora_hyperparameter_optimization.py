@@ -126,7 +126,7 @@ def run_inference(rank, alpha, dropout, test_data, args):
     logger.info(f'{cfg_name}: 从 {ckpt_path} 执行推理')
     from src.experts import TextExpert
 
-    expert = TextExpert(lora_path=str(ckpt_path), use_4bit=True)
+    expert = TextExpert(lora_path=str(ckpt_path), use_4bit=False)
     if not expert.load_model():
         logger.error(f'{cfg_name}: 模型加载失败')
         return None

@@ -70,19 +70,31 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="List available artifacts and sizes")
     parser.add_argument(
         "--group",
-        choices=("caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical", "all"),
+        choices=("revision-v4-caches", "caches", "adapters-v4", "adapters-legacy", "adapters-bf16", "datasets-historical", "all"),
         default=None,
-        help="Download all artifacts in a group",
+        help="Use revision-v4-caches for the independent evaluation suite or caches for non-development archives",
     )
     parser.add_argument("--release", default=None, help="Filter artifacts by release tag (e.g., v1.0.0, v1.0.1, or v1.0.2)")
     parser.add_argument("--artifact", action="append", default=[], help="Specific artifact name(s) to download")
     parser.add_argument("--no-extract", action="store_true", help="Download and verify SHA-256 without extracting")
     parser.add_argument("--keep-archives", action="store_true", help="Keep downloaded ZIP archives after extraction")
     parser.add_argument("--verify-only", action="store_true", help="Verify already-downloaded archives against SHA-256")
+    parser.add_argument("--include-development", action="store_true",
+                        help="Include archived RoutingDev assets in lists and bulk downloads")
     args = parser.parse_args()
+
+    if args.group == "revision-v4-caches" and args.artifact:
+        parser.error("Select either revision-v4-caches or individual artifacts.")
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     artifacts = manifest["artifacts"]
+
+    if not args.include_development and args.group != "adapters-bf16":
+        artifacts = [
+            a for a in artifacts
+            if not a.get("experiment_id", "").startswith("Round1-BF16-")
+            or a["artifact_name"] in args.artifact
+        ]
 
     if args.list or (args.group is None and not args.artifact and args.release is None):
         tags = manifest.get("releases", [{"tag": manifest["release_tag"], "url": manifest["release_url"]}])
@@ -104,6 +116,8 @@ def main() -> int:
             continue
         if (
             args.group == "all"
+            or (args.group == "revision-v4-caches" and item["group"] == "caches"
+                and item.get("experiment_id") == "RevisionV4-NF4")
             or (args.group is not None and item["group"] == args.group)
             or item["artifact_name"] in args.artifact
             or (args.release is not None and args.group is None and not args.artifact)

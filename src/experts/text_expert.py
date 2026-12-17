@@ -69,13 +69,13 @@ def _build_prompt_for_domain(input_data):
 class TextExpert(BaseExpert):
     """文本专家 - 文本需求转众包指令"""
 
-    def __init__(self, lora_path: Optional[str] = None, use_4bit: bool = True):
+    def __init__(self, lora_path: Optional[str] = None, use_4bit: bool = False):
         """
         初始化文本专家
 
         Args:
             lora_path: LoRA权重路径(None则使用默认配置)
-            use_4bit: 是否使用4bit量化
+            use_4bit: 兼容参数，必须为 False
         """
         path_cfg = get_path_config()
 

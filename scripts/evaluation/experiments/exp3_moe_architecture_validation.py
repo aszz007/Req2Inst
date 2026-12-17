@@ -52,7 +52,7 @@ def _get_expert(expert_type, lora_path=None):
     from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
     cls = {'text': TextExpert, 'image': ImageExpert,
            'flowchart': FlowChartExpert, 'general': GeneralExpert}[expert_type]
-    return cls(lora_path=lora_path, use_4bit=True)
+    return cls(lora_path=lora_path, use_4bit=False)
 
 
 def _load_test_data(expert_type):

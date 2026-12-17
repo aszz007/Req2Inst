@@ -4,7 +4,7 @@ Qwen视觉模型封装（Qwen3-VL-8B + GPU性能优化）
   - 图像识别和FlowChart识别（数据准备阶段）
   - 支持LoRA动态加载（推理阶段）
   - 通用generate接口
-  - 动态精度选择（高端GPU使用FP16，其他GPU使用4bit量化）
+  - FP16 inference
   - 置信度计算，优化的生成参数
 环境：instruction_generator（单一Conda环境，transformers==4.57.0）
 支持模型：Qwen3-VL-8B-Instruct
@@ -16,7 +16,6 @@ import torch.nn.functional as F
 from transformers import (
     AutoModelForVision2Seq,
     AutoProcessor,
-    BitsAndBytesConfig,
     TextIteratorStreamer
 )
 from peft import PeftModel, PeftConfig
@@ -82,7 +81,7 @@ class VisionModel:
         logger.info(f"模型路径: {self.model_path}")
         logger.info(f"设备: {self.device}")
         logger.info(f"GPU信息: {device_cfg.get_gpu_info()}")
-        logger.info(f"量化策略: {'4bit量化' if self.use_quantization else 'FP16（无量化）'}")
+        logger.info("FP16 inference")
         logger.info(f"GPU配置: {self.gpu_tier.upper()}端GPU模式")
         logger.info(f"FlowChart生成tokens: {self.flowchart_gen_config['max_new_tokens']}, 图像生成tokens: {self.image_gen_config['max_new_tokens']}")
         logger.info(f"流式输出: {'启用' if self.enable_streaming else '禁用'}")
@@ -130,36 +129,13 @@ class VisionModel:
             if not hasattr(self.processor.tokenizer, 'padding_side'):
                 self.processor.tokenizer.padding_side = 'left'
 
-            # 根据GPU型号选择量化配置
-            if self.use_quantization:
-                # 低端GPU：使用4bit量化节省显存
-                logger.info("使用4bit量化配置（节省显存）...")
-                bnb_config = BitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_quant_type="nf4",
-                    bnb_4bit_compute_dtype=torch.float16,
-                    bnb_4bit_use_double_quant=True,
-                )
-
-                logger.info("加载模型（4bit量化）...")
-                self.model = AutoModelForVision2Seq.from_pretrained(
-                    self.model_path,
-                    quantization_config=bnb_config,
-                    device_map="auto",
-                    trust_remote_code=True,
-                    low_cpu_mem_usage=True,
-                )
-            else:
-                # 高端GPU（4090等）：使用FP16，无量化，充分利用显存和计算能力
-                logger.info("使用FP16配置（高端GPU优化）...")
-                logger.info("加载模型（FP16，无量化）...")
-                self.model = AutoModelForVision2Seq.from_pretrained(
-                    self.model_path,
-                    torch_dtype=torch.float16,
-                    device_map="auto",
-                    trust_remote_code=True,
-                    low_cpu_mem_usage=True,
-                )
+            self.model = AutoModelForVision2Seq.from_pretrained(
+                self.model_path,
+                torch_dtype=torch.float16,
+                device_map="auto",
+                trust_remote_code=True,
+                low_cpu_mem_usage=True,
+            )
 
             self.model.eval()
             for param in self.model.parameters():
@@ -219,7 +195,7 @@ class VisionModel:
 
     def _model_generate_vision(self, inputs, gen_kwargs: dict):
         """
-        执行模型生成（统一处理4bit/FP16精度分支，复用方法）
+        执行模型生成
 
         Args:
             inputs: 模型输入
@@ -229,11 +205,7 @@ class VisionModel:
             生成的输出张量
         """
         with torch.no_grad():
-            if self.use_quantization:
-                return self.model.generate(**inputs, **gen_kwargs)
-            else:
-                with torch.amp.autocast('cuda'):
-                    return self.model.generate(**inputs, **gen_kwargs)
+            return self.model.generate(**inputs, **gen_kwargs)
 
     def _decode_output(self, inputs, generated_ids) -> str:
         """

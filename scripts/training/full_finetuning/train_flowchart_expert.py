@@ -13,7 +13,7 @@ Full Fine-tuning FlowChart Expert训练脚本（保守高质量策略）
   - Max Seq Length: 2048（覆盖FlowChart 70%样本）
   - Batch Size: 2（优化配置）
   - Gradient Accumulation: 64（有效batch=128）
-  - 4bit量化 + Gradient Checkpointing
+  - BF16 + Gradient Checkpointing
   - 预期显存：16-18GB
 
 样本覆盖率：
@@ -59,10 +59,6 @@ def print_header():
 def main():
     """主训练流程"""
     parser = argparse.ArgumentParser(description='Full Fine-tuning FlowChart Expert训练')
-    parser.add_argument('--use_4bit', action='store_true', default=True,
-                        help='使用4bit量化训练（默认：True）')
-    parser.add_argument('--no_4bit', dest='use_4bit', action='store_false',
-                        help='不使用4bit量化')
     args = parser.parse_args()
 
     # 打印标题
@@ -81,7 +77,7 @@ def main():
     print(f"  - Max Seq Length: 2048 (覆盖FlowChart 70%样本)")
     print(f"  - Batch Size: 2")
     print(f"  - Gradient Accumulation: 64 (有效batch=128)")
-    print(f"  - 4bit量化: {args.use_4bit}")
+    print("  - BF16 + TF32")
     print("说明：FlowChart短样本全覆盖，超长样本（~7000 tokens）严重截断")
     print("注意：超长样本无法在24GB显存完整训练（硬件限制）")
     print("预期：显存16-18GB，质量损失5-10%")
@@ -92,7 +88,7 @@ def main():
     logger.info("初始化Full Fine-tuning FlowChart Expert训练器...")
     trainer = FullFineTuningTrainer(
         expert_type='flowchart',
-        use_4bit=args.use_4bit,
+        use_4bit=False,
         use_rtx4090_optimization=True,
     )
 
