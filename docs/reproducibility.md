@@ -42,11 +42,29 @@ Base models are downloaded directly from Hugging Face under their upstream licen
 | Visual Model (Open-Domain MS COCO Offline Extraction) | `Salesforce/blip2-opt-2.7b` (`BLIP-2`) | https://huggingface.co/Salesforce/blip2-opt-2.7b |
 | Semantic Metric Backbone (BERTScore) | `FacebookAI/roberta-large` | https://huggingface.co/FacebookAI/roberta-large |
 
-Place the model directories under `base_models/`.
+### Local model paths
+
+The [standalone inference script](../scripts/inference/generate_instructions.py) reads [model settings](../config/settings.py). The [comparison script](../scripts/evaluation/run_comparison.py) accepts explicit paths. Directory names below are relative to the repository root and are case-sensitive on Linux.
+
+| Model | Standalone inference | Grouped comparison default |
+| --- | --- | --- |
+| Qwen3-8B | `base_models/qwen3-8B/Qwen/Qwen3-8B` | `--base base_models/Qwen3-8B` |
+| Qwen3-VL | `base_models/qwen3-VL-8B/qwen/Qwen3-VL-8B-Instruct` | `--vlm base_models/Qwen3-VL-8B-Instruct` |
+| BLIP-2 | `base_models/blip2-opt-2.7b` | Used for offline image preprocessing |
+| RoBERTa | Used for scoring | `--bert base_models/roberta-large` |
+
+For text-only inference, use the standalone Qwen3-8B path. To reuse the same weights in the comparison, pass `--base base_models/qwen3-8B/Qwen/Qwen3-8B` to `all` or the individual training and inference stages. Use `--vlm` in the same way for a shared visual model.
 
 ## Prepare the datasets
 
-Follow the [dataset guide](../datasets/README.md) to prepare Image assets and extract the FlowChart PNGs. Extract the structured CSVs into `data/dataset/` and build the pooled General partitions.
+The comparison reads structured data from the archives in `datasets/`. Before running `prepare`, follow the [dataset guide](../datasets/README.md) to populate these raw asset directories for the visual baselines.
+
+- `data/raw/image/design2code_484/`
+- `data/raw/image/webpage_captures/`
+- `data/raw/image/coco_500/`
+- `data/raw/flowchart/diagrams/`
+
+For a separate local copy of the per-modality CSVs and pooled General partitions in `data/dataset/`, run the optional export below.
 
 ```bash
 python scripts/preprocessing/build_general_dataset.py

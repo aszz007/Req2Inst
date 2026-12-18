@@ -47,23 +47,29 @@ The files appear under `02_predictions/` and `03_eval_caches/`. Keep this direct
 
 ### Use the released experts
 
-Download [weights-main-multi-expert.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-main-multi-expert.zip) and verify it as described above. Follow the [installation and base model instructions](reproducibility.md) for Qwen3-8B. Save a text requirement as `inputs/text/example.txt` and run the following commands from the repository root.
+Download [weights-main-multi-expert.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-main-multi-expert.zip) and verify it as described above. After [installation](reproducibility.md#installation), use the [standalone Qwen3-8B path](reproducibility.md#local-model-paths). Save a text requirement as `inputs/text/example.txt` and run the following commands from the repository root.
 
 ```bash
 python -m zipfile -e outputs/downloads/v1.0.0/weights-main-multi-expert.zip outputs/releases/v1.0.0
 python scripts/inference/generate_instructions.py --input-dir inputs --routing-strategy top2_weighted --adapters-dir outputs/releases/v1.0.0/01_weights/01_main_multi_expert --router-checkpoint outputs/releases/v1.0.0/01_weights/01_main_multi_expert/mlp_router/router_mlp_best.pt --output-format json
 ```
 
+Check `outputs/generated_instructions/` for the timestamped JSON output. For text-only inference, keep the input directory free of images and flowcharts.
+
 ## Files under the comparison work directory
+
+The paths below are relative to `outputs/comparison/` after a [new run](reproducibility.md#run-the-comparison). The release ZIPs use the directory names in the [download table](#release-downloads).
 
 | Path | Contents |
 | --- | --- |
 | `Data/` | Input rows, separate references and split verification information |
 | `Adapters/` | Expert and single-adapter checkpoints |
+| `MLP/Router.pt` | Trained MLP router checkpoint |
 | `MLP/Manifest.json` | Grouped router train, validation and independent Test inputs |
 | `MLP/DevReferences.json` | References for router development |
 | `MLP/TestReferences.json` | Held-out references for scoring |
 | `MLP/Predictions.json` | Per-method Test outputs keyed by sample ID |
 | `MLP/Scores.json` | Test metrics for the paired comparisons |
 | `Table4.json` | Paired statistical comparisons |
+| `Predictions.json` | Combined per-sample outputs from the evaluation stage |
 | `Results.json` | Aggregate metrics and training budgets |
