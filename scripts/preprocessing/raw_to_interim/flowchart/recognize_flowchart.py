@@ -53,9 +53,11 @@ def extract_metadata_from_path(image_path: Path) -> dict:
 
 def _summary(result):
     data = json.loads(result["description"])
+    if set(data) != {"system_boundary", "actors", "nodes", "edges", "overall_description"}:
+        raise ValueError("Expected the five FlowChart recognition fields")
     print("system_boundary:", data["system_boundary"]["name"],
           *(f"{key}={len(data[key])}" for key in
-            ("actors", "use_cases", "nodes", "edges", "relationships")))
+            ("actors", "nodes", "edges")))
 
 
 def _save_results(path, records):

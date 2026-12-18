@@ -17,7 +17,7 @@ TEMPLATES = {
     "uml": FlowChartInstructionTemplate,
 }
 
-TAGS = {"text": "[TEXT]", "image": "[IMAGE]", "uml": "[UML]", "flowchart": "[UML]"}
+TAGS = {"text": "[TEXT]", "image": "[IMAGE]", "uml": "[FLOWCHART]", "flowchart": "[FLOWCHART]"}
 INPUT_LIMIT = 4096
 
 

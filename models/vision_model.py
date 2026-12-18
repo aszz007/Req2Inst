@@ -788,77 +788,6 @@ class VisionModel:
         return text.removesuffix(",") + "".join(reversed(stack))
 
     @staticmethod
-    def _derive_flowchart_semantics(parsed: Dict) -> Dict:
-        """Recover FlowChart by following the graph, independent of node and edge array order."""
-        aux = "System (Auxiliary)"
-        nodes = {n["id"]: n for n in parsed["nodes"]}
-        incoming = {key: [] for key in nodes}
-        outgoing = {key: [] for key in nodes}
-        for edge in parsed["edges"]:
-            incoming[edge["to"]].append(edge)
-            outgoing[edge["from"]].append(edge)
-
-        # On a merge the closest action common to all incoming paths owns the
-        # continuation. This also handles several nested "no" edges ending at
-        # one node. Dominators are independent of the order of the input lists.
-        dom = {key: {key} if n["type"] == "start" else set(nodes)
-               for key, n in nodes.items()}
-        changed = True
-        while changed:
-            changed = False
-            for key, links in incoming.items():
-                if not links or nodes[key]["type"] == "start":
-                    continue
-                common = set.intersection(*(dom[e["from"]] for e in links)) | {key}
-                if common != dom[key]:
-                    dom[key] = common
-                    changed = True
-
-        def parent(key):
-            candidates = (k for k in dom[key] - {key}
-                          if nodes[k]["type"] == "action" and not nodes[k].get("is_ref"))
-            nearest = max(candidates, key=lambda k: len(dom[k]), default=None)
-            return nodes[nearest]["label"] if nearest is not None else None
-
-        cases, relations = {}, {}
-
-        def add(kind, source, target):
-            if not source or not target:
-                return
-            verb = {"association": "participates in", "include": "requires",
-                    "extend": "optionally extends"}[kind]
-            relations[kind, source, target] = {
-                "type": kind, "from": source, "to": target,
-                "description": f"{source} {verb} {target}."
-            }
-
-        for key, node in nodes.items():
-            actor = node["actor"]
-            if node["type"] == "decision" and actor != aux:
-                yes = next(e["to"] for e in outgoing[key] if e.get("condition") == "yes")
-                opt = nodes[yes]
-                if opt["type"] == "action" and opt.get("kind") == "optional" and opt["actor"] != aux:
-                    add("extend", opt["label"], parent(key))
-            if node["type"] != "action":
-                continue
-            label = node["label"]
-            kind = node.get("kind", "auxiliary" if actor == aux else "primary")
-            if kind == "required":
-                add("include", parent(key), label)
-            if node.get("is_ref"):
-                continue
-            co = node.get("co_actors", [])
-            cases.setdefault(label, {
-                "name": label, "description": f"{actor} performs the {kind} action {label}.",
-                "actor": actor, "co_actors": co, "kind": kind,
-            })
-            if actor != aux and kind != "auxiliary":
-                for participant in [actor, *co]:
-                    if participant != aux:
-                        add("association", participant, label)
-        return {"use_cases": list(cases.values()), "relationships": list(relations.values())}
-
-    @staticmethod
     def _normalize_flowchart(data: Dict) -> Dict:
         aux = "System (Auxiliary)"
 
@@ -985,11 +914,7 @@ class VisionModel:
                 data = json.loads(self._fix_truncated_json(raw))
                 repaired = True
             graph = self._normalize_flowchart(data)
-            semantic = self._derive_flowchart_semantics(graph)
-            result = {"system_boundary": graph["system_boundary"], "actors": graph["actors"],
-                      **semantic, "nodes": graph["nodes"], "edges": graph["edges"],
-                      "overall_description": graph["overall_description"]}
-            return {"description": json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+            return {"description": json.dumps(graph, ensure_ascii=False, separators=(",", ":")),
                     "success": True, "repaired": repaired}
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             return {"description": str(response)[:500], "success": False, "error": str(exc)}

@@ -29,6 +29,7 @@ Use kind auxiliary for unmarked actions in System (Auxiliary). Omit primary and 
 4. edges: follow every arrow using from and to IDs. Bypass placeholders and unlabeled
 merge diamonds, connecting both paths to their continuation. Give each decision exactly
 two exits with condition yes and no. Keep optional branches separate even after a merge.
+For a retry loop, connect the retry branch back to the existing action ID.
 5. overall_description: briefly summarize the system, roles, ordered steps, required
 and optional actions and auxiliary operations in English.
 Example:

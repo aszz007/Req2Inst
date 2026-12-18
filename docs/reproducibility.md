@@ -128,6 +128,12 @@ python scripts/preprocessing/raw_to_interim/image/recognize_image.py --source-ty
 python scripts/inference/recognize_inputs.py --input path/to/diagram.png --type flowchart
 ```
 
+## Budget-matched comparison
+
+For the parameter-matched comparison, use the separate four-expert run with rank 64 for **each** expert (Text, Image, FlowChart and General) and the rank-256 single adapter. The comparison uses the same target modules. The main configuration with a higher FlowChart rank is a separate setting.
+
+In `eval-caches-all.zip`, use `03_eval_caches/06_budget_accounting/Results.json` → `matched_budget` for the recorded comparison. Compare `four_expert_total` and `matched_r256` and check `delta` for the actual step, parameter and non-padding token differences. The default grouped training command uses the main expert ranks.
+
 ## Experiment scripts
 
 | Comparison | Entry point and outputs |

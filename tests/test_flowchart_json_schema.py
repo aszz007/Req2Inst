@@ -6,17 +6,14 @@ import re
 import sys
 import tempfile
 import unittest
-from collections import Counter, defaultdict
 from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-PUML = ROOT.parent / "FlowchartConversion/puml"
-DATA = ROOT.parent / "OldPipeRerun/Data"
 AUX = "System (Auxiliary)"
-KEYS = ["system_boundary", "actors", "use_cases", "relationships", "nodes", "edges", "overall_description"]
+KEYS = ["system_boundary", "actors", "nodes", "edges", "overall_description"]
 
 
 def load(name, path):
@@ -109,10 +106,6 @@ def sample(body=":Order;"):
     return compact("title Orders (booking_system_simple_1)\n|Buyer|\nstart\n" + body + "\nstop")
 
 
-def triples(data):
-    return {(e["type"], e["from"], e["to"]) for e in data["relationships"]}
-
-
 class SchemaTests(unittest.TestCase):
     def parse(self, value):
         raw = json.dumps(value, separators=(",", ":")) if isinstance(value, dict) else value
@@ -131,7 +124,7 @@ class SchemaTests(unittest.TestCase):
         graph = self.parse(sample())
         with tempfile.TemporaryDirectory(dir=ROOT / "tests") as tmp:
             file = Path(tmp) / "case.json"
-            for keys in (KEYS, ["nodes", "edges"], ["actors", "use_cases", "relationships"]):
+            for keys in (KEYS, ["nodes", "edges"]):
                 data = {k: graph[k] for k in keys}
                 self.assertEqual(general.GeneralInstructionTemplate.detect_input_type(data), "flowchart")
                 for obj in (data, {"description": json.dumps(data)}, {"Description": data}):
@@ -162,8 +155,7 @@ class SchemaTests(unittest.TestCase):
                      "\n|Agent|\n#E8EFF7:Co-actor only;\n|Admin|\n#E8EFF7:No linked use case;")
         data = self.parse(raw)
         self.assertEqual([a["role_status"] for a in data["actors"]], ["active", "co_actor_only", "unlinked"])
-        self.assertEqual(triples(data), {("association", a, "Order") for a in ("Buyer", "Agent")})
-        self.assertEqual(len(data["use_cases"]), 1)
+        self.assertEqual(data["nodes"][1]["label"], "Order")
 
     def test_merges_and_refs(self):
         raw = sample(""":Order;
@@ -181,13 +173,8 @@ endif
 :Verify;""")
         raw["edges"].reverse()
         data = self.parse(raw)
-        self.assertEqual({e for e in triples(data) if e[0] != "association"}, {
-            ("include", "Order", "Verify"), ("include", "Order", "Pay"),
-            ("extend", "Gift", "Pay"), ("extend", "Verify", "Pay")})
-        self.assertNotIn(("association", "Buyer", "Verify"), triples(data))
-        self.assertEqual(len(data["use_cases"]), 4)
+        self.assertEqual(sum(n["is_ref"] for n in data["nodes"]), 2)
         self.assertEqual(sum(e["type"] == "branch" for e in data["edges"]), 4)
-        self.assertEqual(model._derive_flowchart_semantics(data)["relationships"], data["relationships"])
 
     def test_auxiliary(self):
         raw = sample(""":Order;
@@ -203,8 +190,7 @@ endif""")
         raw["nodes"][3].pop("kind")
         data = self.parse(raw)
         self.assertEqual(data["nodes"][3]["kind"], "auxiliary")
-        self.assertEqual(triples(data), {("association", "Buyer", "Order")})
-        self.assertEqual(len(data["use_cases"]), 3)
+        self.assertEqual(sum(n["type"] == "action" for n in data["nodes"]), 3)
 
     def test_nested_join_and_printed_tags(self):
         raw = sample(""":Order;
@@ -224,10 +210,8 @@ endif
         raw["nodes"].reverse()
         raw["edges"].reverse()
         out = self.parse(raw)
-        self.assertIn(("include", "Order", "Audit"), triples(out))
-        self.assertIn(("association", "Clerk", "Order"), triples(out))
-        self.assertIn(("extend", "Card", "Wrap"), triples(out))
-        self.assertNotIn(("association", "Buyer", "Audit"), triples(out))
+        self.assertTrue(any(n["label"] == "Audit" and n["is_ref"] for n in out["nodes"]))
+        self.assertEqual(sum(e["type"] == "branch" for e in out["edges"]), 4)
 
     def test_retry_budget(self):
         for streaming in (False, True):
@@ -273,22 +257,33 @@ endif
     def test_templates_and_builder(self):
         example = Template.get_recognition_prompt().split("Example:\n")[1]
         data = self.parse(example)
-        old = {k: v for k, v in data.items() if k not in ("nodes", "edges")}
-        old["actors"] = [{"name": "Buyer", "position": "left"}]
-        for value in (data, old, {"nodes": data["nodes"], "edges": data["edges"]}):
-            self.assertEqual(json.loads(builder().prepare_json_string(value)), value)
-            wrapped = dict(description=json.dumps(value), success=True)
-            self.assertEqual(json.loads(builder().prepare_json_string(wrapped)), value)
-            for arg in (value, json.dumps(value)):
-                prompt = Template.build_prompt(arg)
-                parsed = Template.extract_key_elements(arg)
-                self.assertNotIn('"position"', prompt)
-                if "nodes" in value:
-                    self.assertIn('"edges"', prompt)
-                    self.assertEqual(parsed["nodes"], value["nodes"])
-                if "actors" in value:
-                    self.assertEqual(parsed["actors"], ["Buyer"])
-                    self.assertEqual(parsed["associations"][0]["to"], "Order")
+        self.assertIn("error", json.loads(builder().prepare_json_string({"nodes": []})))
+        self.assertEqual(json.loads(builder().prepare_json_string(data)), data)
+        wrapped = dict(description=json.dumps(data), success=True)
+        self.assertEqual(json.loads(builder().prepare_json_string(wrapped)), data)
+        for arg in (data, json.dumps(data)):
+            prompt = Template.build_prompt(arg)
+            parsed = Template.extract_key_elements(arg)
+            self.assertNotIn('"position"', prompt)
+            self.assertIn('"edges"', prompt)
+            self.assertEqual(parsed["nodes"], data["nodes"])
+            self.assertEqual(parsed["actors"], ["Buyer"])
+
+    def test_retry_edge_and_modality_tag(self):
+        with patch.object(sys, "path", [str(ROOT), *sys.path]):
+            from src.experiments.prompts import prompt
+        raw = sample()
+        action, end = raw["nodes"][1:3]
+        raw["nodes"].insert(2, dict(id="D", type="decision", actor="Buyer", label="Retry?"))
+        raw["edges"][-1:] = [
+            {"from": action["id"], "to": "D"},
+            {"from": "D", "to": action["id"], "condition": "yes"},
+            {"from": "D", "to": end["id"], "condition": "no"},
+        ]
+        graph = self.parse(raw)
+        self.assertEqual(graph["edges"][-2]["to"], action["id"])
+        row = {"domain": "flowchart", "input": json.dumps(graph)}
+        self.assertIn("[FLOWCHART]", prompt(row, unified=True, tagged=True))
 
     def test_paths_and_resume(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tests') as folder, redirect_stdout(io.StringIO()):
@@ -322,93 +317,23 @@ endif
                 fn.assert_called_once()
             self.assertEqual(len(builder().load_json_results(out)), 2)
             dest = root / "built.csv"
-            builder().build_csv_dataset(root, out, dest, root / "errors.json")
+            builder().build_csv_dataset(root, out, dest, root / "errors.json", strict=True)
             with dest.open(encoding="utf-8-sig", newline="") as handle:
                 records = list(csv.DictReader(handle))
             self.assertEqual(len(records), 2)
             self.assertTrue(all(list(json.loads(row["Description"])) == KEYS for row in records))
 
-    @unittest.skipUnless(PUML.is_dir() and DATA.is_dir(), "Local conversion and old inputs required")
-    def test_full_regression(self):
-        files = sorted(PUML.glob("*.puml"))
-        self.assertEqual(len(files), 1500)
-        stems = {p.stem for p in files}
-        gold = {}
-        for split in ("train", "val", "test"):
-            for row in json.loads((DATA / split / "Inputs.json").read_text("utf-8-sig")):
-                # Historical inputs retain their original namespace. Match by
-                # the stable sample stem without changing the archived rows.
-                stem = row["row_id"].partition(":")[2]
-                if stem in stems:
-                    self.assertNotIn(stem, gold)
-                    gold[stem] = json.loads(row["input"])
-        self.assertEqual(set(gold), stems)
-        totals = defaultdict(Counter)
-        stats = Counter()
-        missed = defaultdict(list)
-        longest = (0, "")
-        for path in files:
-            with self.subTest(stem=path.stem):
-                source = compact(path.read_text("utf-8-sig"))
-                longest = max(longest, (len(json.dumps(source, separators=(",", ":"))), path.stem))
-                data = self.parse(source)
-                self.assertEqual(data["actors"], source["actors"])
-                self.assertEqual(len(data["nodes"]), len(source["nodes"]))
-                self.assertEqual(len(data["edges"]), len(source["edges"]))
-                self.assertEqual(json.loads(builder().prepare_json_string(
-                    dict(success=True, description=data))), data)
-                stats["parsed"] += 1
-                stats["sequential"] += int(not any(n["type"] == "decision" for n in source["nodes"]))
-                isolated = {n["label"] for n in source["nodes"] if n["actor"] == AUX
-                            and n["type"] == "action" and not n.get("is_ref")}
-                stats["auxiliary_actions"] += len(isolated)
-                self.assertNotIn(AUX, [a["name"] for a in data["actors"]])
-                for k, b, t in triples(data):
-                    if k == "association":
-                        self.assertNotEqual(b, AUX)
-                        self.assertNotIn(t, isolated)
-                    if k == "extend":
-                        self.assertNotIn(b, isolated)
-                        self.assertNotIn(t, isolated)
-                original = gold[path.stem]
-                for key in ("actors", "use_cases", "association", "include", "extend"):
-                    def extract(obj):
-                        if key in ("actors", "use_cases"):
-                            return [a["name"] if isinstance(a, dict) else a for a in obj[key]]
-                        return [(e["from"], e["to"]) for e in obj["relationships"] if e["type"] == key]
-                    raw = extract(original)
-                    expected, actual = set(raw), set(extract(data))
-                    totals[key].update(raw=len(raw), gold=len(expected), predicted=len(actual),
-                                       matched=len(expected & actual), extra=len(actual - expected),
-                                       missing=len(expected - actual), exact=int(actual == expected))
-                    if key == "association":
-                        linked = {case for _, case in expected}
-                        for _, case in actual - expected:
-                            self.assertNotIn(case, linked)
-                            kind = next(c["kind"] for c in data["use_cases"] if c["name"] == case)
-                            stats["extra_association_" + kind] += 1
-                    if key == "extend":
-                        aux_options = {n["label"] for n in source["nodes"]
-                                       if n["actor"] == AUX and n.get("kind") == "optional"}
-                        stats["excluded_aux_extend"] += sum(opt in aux_options for opt, _ in expected - actual)
-                    if expected != actual:
-                        missed[key].append((path.stem, sorted(expected - actual), sorted(actual - expected)))
-                    if key in ("actors", "use_cases"):
-                        self.assertEqual(expected, actual)
-                for n in source["nodes"]:
-                    if n.get("kind") == "optional" and n["actor"] == AUX:
-                        stats["aux_optional"] += 1
-        self.assertEqual(stats["parsed"], 1500)
-        self.assertEqual(stats["sequential"], 217)
-        self.assertEqual(stats["auxiliary_actions"], 2839)
-        self.assertEqual(stats["excluded_aux_extend"], stats["aux_optional"])
-        self.assertEqual(totals["association"]["matched"], 13244)
-        self.assertGreaterEqual(totals["include"]["matched"], 1150)
-        self.assertEqual(totals["extend"]["matched"], 719)
-        self.assertEqual(totals["extend"]["extra"], 0)
-        print("\nRegression:", dict(stats), "longest compact fixture (chars):", longest)
-        for key, counts in totals.items():
-            print(key, dict(counts), "examples:", missed[key][:2])
+
+    def test_published_schema(self):
+        import zipfile
+        with zipfile.ZipFile(ROOT / "datasets/flowcharts/flowchart_dataset.zip") as archive:
+            with io.TextIOWrapper(archive.open("flowchart_dataset.csv"), encoding="utf-8-sig") as stream:
+                rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 1500)
+        for row in rows:
+            graph = json.loads(row["Description"])
+            self.assertEqual(list(graph), KEYS)
+            self.assertTrue(graph["nodes"] and graph["edges"])
 
 
 if __name__ == "__main__":

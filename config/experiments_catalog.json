@@ -74,7 +74,8 @@
         "datasets/flowcharts/manifest.csv",
         "datasets/activity-diagrams.zip",
         "datasets/flowcharts/*.zip",
-        "scripts/preprocessing/build_flowchart_json_from_puml.py",
+        "scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py",
+        "scripts/preprocessing/build_interim_dataset/flowchart/match_and_build.py",
         "scripts/preprocessing/generate_flowcharts.py"
       ]
     },

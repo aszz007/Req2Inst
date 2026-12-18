@@ -1,14 +1,4 @@
-"""
-FlowChart数据集构建脚本 - 从图片和JSON识别结果构建CSV数据集
-功能：
-1. 遍历图片目录获取所有图片名（去除扩展名）
-2. 读取JSON文件构建 图片名 -> 识别信息 映射
-3. 验证映射完整性（记录缺失项）
-4. 生成CSV：Header | Description | Example
-5. 处理图片和JSON不匹配的情况，不终止程序
-6. 单独记录错误日志和处理统计
-7. Description列只保留FlowChart描述内容（FlowChart fields）
-"""
+"""Match Qwen3-VL outputs to diagram images and write Header, Description and Instruction."""
 
 import argparse
 import json
@@ -94,7 +84,7 @@ class DatasetBuilder:
             # 检查识别是否成功（支持两种格式）
             recognition_status = entry.get('recognition_status', '')
             if "success" not in entry and not recognition_status and (
-                    "nodes" in entry or "use_cases" in entry):
+                    "nodes" in entry and "edges" in entry):
                 entry = dict(entry, success=True)
             success_flag = entry.get('success', False)
 
@@ -111,6 +101,8 @@ class DatasetBuilder:
                 })
 
             # 存入映射（即使识别失败也保留，但标记）
+            if name_without_ext in json_mapping:
+                raise ValueError(f"Duplicate recognition for {name_without_ext}")
             json_mapping[name_without_ext] = entry
 
         self.stats['total_json_entries'] = len(json_mapping)
@@ -173,7 +165,7 @@ class DatasetBuilder:
         # 识别成功的判断：recognition_status是'success' 或 success是True
         is_success = (recognition_status == 'success' or success_flag)
         if "success" not in recognition_info and not recognition_status:
-            is_success = "nodes" in recognition_info or "use_cases" in recognition_info
+            is_success = "nodes" in recognition_info and "edges" in recognition_info
 
         if not is_success:
             # 识别失败，返回错误信息
@@ -199,13 +191,13 @@ class DatasetBuilder:
                 flowchart_content = {}
 
             # 创建只包含FlowChart识别内容的干净副本
-            keys = ("system_boundary", "actors", "use_cases", "relationships",
+            keys = ("system_boundary", "actors",
                     "nodes", "edges", "overall_description")
             if "title" in flowchart_content and "system_boundary" not in flowchart_content:
                 title = flowchart_content["title"]
                 flowchart_content = dict(flowchart_content, system_boundary={"name": title, "is_present": bool(title)})
             clean_info = {key: flowchart_content[key] for key in keys if key in flowchart_content}
-            if not clean_info:
+            if len(clean_info) != len(keys):
                 raise ValueError("Missing FlowChart data")
             return json.dumps(clean_info, ensure_ascii=False, separators=(",", ":"))
 
@@ -230,7 +222,8 @@ class DatasetBuilder:
         json_file: str,
         output_csv: str = None,
         error_log: str = None,
-        include_failed: bool = True
+        include_failed: bool = True,
+        strict: bool = False
     ) -> str:
         """
         从图片和JSON结果构建CSV数据集
@@ -322,6 +315,13 @@ class DatasetBuilder:
                 })
 
         # 写入CSV（使用utf-8-sig编码，添加BOM以避免Windows Excel乱码）
+        if strict:
+            if not image_names or images_without_json or json_without_images:
+                raise ValueError("Recognition results must match diagram images one to one")
+            for row in rows:
+                graph = json.loads(row["Description"])
+                if not graph.get("nodes") or not graph.get("edges"):
+                    raise ValueError(f"Failed FlowChart recognition for {row['Header']}")
         with open(output_csv, 'w', encoding='utf-8-sig', newline='') as f:
             fieldnames = ['Header', 'Description', 'Instruction']
             writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -374,13 +374,13 @@ def main():
     parser = argparse.ArgumentParser(description="Match FlowChart recognition results with image stems.")
     parser.add_argument("--images", type=Path, default=root / "data/raw/flowchart/diagrams")
     parser.add_argument("--json", required=True, type=Path, help="Output from recognize_flowchart.py")
-    parser.add_argument("--output", type=Path, default=root / "data/interim/flowchart/flowchart_dataset.csv")
+    parser.add_argument("--output", type=Path, default=root / "data/interim/flowchart/flowchart_interim.csv")
     parser.add_argument("--error-log", type=Path)
     args = parser.parse_args()
     log = args.error_log or args.output.with_name("flowchart_dataset_errors.json")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     log.parent.mkdir(parents=True, exist_ok=True)
-    DatasetBuilder().build_csv_dataset(args.images, args.json, args.output, log)
+    DatasetBuilder().build_csv_dataset(args.images, args.json, args.output, log, strict=True)
 
 
 if __name__ == "__main__":

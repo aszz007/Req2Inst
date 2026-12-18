@@ -573,6 +573,10 @@ def diagram_source(chart):
         if kind == "optional":
             lines.extend(["else (no)", "endif"])
 
+    # A rejected step is repeated in its own swimlane before control passes on.
+    retry = next((step for step in chart.steps
+                  if chart.level == "complex" and step.lane != AUX
+                  and not step.kind and step.lane not in chart.notes), None)
     for idx, lane in enumerate(chart.lanes):
         lines.append(f"|{escape(lane)}|")
         if idx == 0:
@@ -584,7 +588,11 @@ def diagram_source(chart):
             lines.append(f"if ({AUX_GATE}) then (yes)")
         for step in chart.steps:
             if step.lane == lane:
+                if step is retry:
+                    lines.append("repeat")
                 action(step.label, step.kind, step.co)
+                if step is retry:
+                    lines.append("repeat while (Retry required?) is (yes) not (no)")
                 for label, tag in sorted(step.refs, key=lambda r: r[1] == 'optional'):
                     action(label, tag, ref=True)
         if lane == AUX:
@@ -659,7 +667,8 @@ def build_dataset(output_dir, target_count=1500, seed=42, no_render=False, plant
                 group_id=chart.group_id, split=chart.split, diagram_id=chart.stem,
                 domain=topic, workflow_title=TOPICS[topic][0], generation_seed=seed,
                 actors=len(chart.lanes) - int(AUX in chart.lanes), actions=len(chart.steps),
-                main_steps=sum(not s.kind for s in chart.steps), decision_nodes=source.count("\nif ("),
+                main_steps=sum(not s.kind for s in chart.steps), decision_nodes=source.count("\nif (") + source.count("\nrepeat while ("),
+                loops=source.count("\nrepeat while ("),
                 required=source.count("<<required>>"), optional=source.count("<<optional>>"),
                 references=source.count("(ref)"), auxiliary=sum(s.lane == AUX for s in chart.steps),
                 source_puml=path.relative_to(output).as_posix(),

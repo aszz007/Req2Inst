@@ -77,16 +77,18 @@ The FlowChart modality covers **10** software domains (`authentication`, `bookin
 
 ### Schema, Verification, and Rendering
 
-1. **Canonical 5-field FlowChart JSON schema:** Every record in `flowchart_dataset.csv` stores the exact structured graph parsed from its swimlane `.puml` source (matching `FlowChartInstructionTemplate.FLOWCHART_RECOGNITION_PROMPT`):
+1. **Canonical 5-field FlowChart JSON schema:** The offline recognition pipeline uses Qwen3-VL-8B-Instruct to read the rendered diagram image. It normalizes the model response into five fields and stores the JSON in `Description`. Training and the JSON baseline load this field from the CSV. PlantUML supplies diagrams for rendering and source hashes for split checks.
    ```json
    {"system_boundary":{"name":"Orders","is_present":true},"actors":[{"name":"Buyer","role_status":"active"}],"nodes":[{"id":"N0","type":"start","actor":"Buyer","label":"Start","kind":"primary","is_ref":false},{"id":"N1","type":"action","actor":"Buyer","label":"Order","kind":"primary","is_ref":false},{"id":"N2","type":"end","actor":"Buyer","label":"End","kind":"primary","is_ref":false}],"edges":[{"from":"N0","to":"N1","type":"sequence"},{"from":"N1","to":"N2","type":"sequence"}],"overall_description":"The buyer places an order."}
    ```
-2. **Structural verification against `.puml`:** Verify 1:1 structural parity between `datasets/activity-diagrams.zip` and `datasets/flowcharts/flowchart_dataset.zip` via:
+2. **Image recognition and dataset construction.** Extract the PNGs as described above and configure the [vision model](../docs/reproducibility.md#local-model-paths). Run from the repository root. The second command matches each successful recognition to its image stem. The last command previews the reference prompt. Remove `--dry-run` to generate drafts using the [reference generation settings](../docs/prompts.md).
    ```bash
-   python scripts/preprocessing/build_flowchart_json_from_puml.py --verify-only
+   python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen3 --input data/raw/flowchart/diagrams --output data/interim/flowchart/recognition.json
+   python scripts/preprocessing/build_interim_dataset/flowchart/match_and_build.py --json data/interim/flowchart/recognition.json
+   python scripts/preprocessing/build_final_dataset/flowchart/generate_instructions_flowchart.py --dry-run
    ```
 3. **PlantUML rendering:** All 1,500 PNGs are rendered from `datasets/activity-diagrams.zip` using **PlantUML 1.2024.3** and **Java 17**:
    ```bash
    java -jar /path/to/plantuml-1.2024.3.jar -charset UTF-8 -tpng -Sdpi=140 "*/*.puml"
    ```
-4. **Standalone synthetic template generator:** [`scripts/preprocessing/generate_flowcharts.py`](../scripts/preprocessing/generate_flowcharts.py) provides a template-based swimlane FlowChart generator across all 10 software domains.
+4. **Standalone synthetic template generator:** [`scripts/preprocessing/generate_flowcharts.py`](../scripts/preprocessing/generate_flowcharts.py) provides a template-based swimlane FlowChart generator across all 10 software domains. It supports sequences, conditional branches and retry loops in complex workflows. Use `--seed 42` for deterministic generation.
