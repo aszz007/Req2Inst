@@ -1,0 +1,130 @@
+{
+  "version": "v1.0.0",
+  "release": "https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0",
+  "commit": "c77b8d310267b12aef901dc7e7bc57892ab3137b",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/SHA256SUMS.txt",
+      "bytes": 1325,
+      "sha256": "1c1f6d6596f6b3849c37b00ca1756b4f0eed6a550c4a74f90dd0ffbcc002bb21"
+    },
+    {
+      "name": "eval-caches-all.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/eval-caches-all.zip",
+      "bytes": 19794479,
+      "sha256": "3fd3ef7613b9aff549d284120ab0917e6b24d5632bfc4f9f5d20cd3f6a55b555",
+      "files": 112,
+      "unpacked_bytes": 45487216,
+      "directory": "03_eval_caches/"
+    },
+    {
+      "name": "predictions-all.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/predictions-all.zip",
+      "bytes": 8663146,
+      "sha256": "2448bc4a0e482c39f2f75aaa2d7fdaf1afb6d6e7531087cbbfac259dc84d904b",
+      "files": 82,
+      "unpacked_bytes": 64178693,
+      "directory": "02_predictions/"
+    },
+    {
+      "name": "weights-adapted-moa.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-adapted-moa.zip",
+      "bytes": 684658099,
+      "sha256": "caacf8ca4dcca85b89c887ff1b8917323c2d19ed05218e3c804300b5628fc742",
+      "files": 2,
+      "unpacked_bytes": 738168873,
+      "directory": "01_weights/03_adapted_moa/"
+    },
+    {
+      "name": "weights-exp4-text-hyperparams.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp4-text-hyperparams.zip",
+      "bytes": 871464501,
+      "sha256": "533df053e393e17d402c2e8880522a81a90bb642c7129aa90db13c3753dea24b",
+      "files": 120,
+      "unpacked_bytes": 1048892766,
+      "directory": "01_weights/05_exp4_text_hyperparams/"
+    },
+    {
+      "name": "weights-exp5-data-scaling-full-ft-part1.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp5-data-scaling-full-ft-part1.zip",
+      "bytes": 1301756760,
+      "sha256": "2ac10c989ece6f9a138a39dae11efebf222de8869d90b78208b8fafdc9bec0cd",
+      "files": 24,
+      "unpacked_bytes": 1428627365,
+      "directory": "01_weights/06_exp5_data_scaling/full_finetuning/"
+    },
+    {
+      "name": "weights-exp5-data-scaling-full-ft-part2.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp5-data-scaling-full-ft-part2.zip",
+      "bytes": 1303288706,
+      "sha256": "4458e0c83d676f435e1b70e60ccccec9a107515d855c7bffb334bfed715d024c",
+      "files": 24,
+      "unpacked_bytes": 1428637363,
+      "directory": "01_weights/06_exp5_data_scaling/full_finetuning/"
+    },
+    {
+      "name": "weights-exp5-data-scaling-multi-expert.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp5-data-scaling-multi-expert.zip",
+      "bytes": 927033146,
+      "sha256": "d4bf109d77d0a0107adb12e960397e88fde9d6a3bed4b1605e0ddc9d709c9c6d",
+      "files": 48,
+      "unpacked_bytes": 1045211356,
+      "directory": "01_weights/06_exp5_data_scaling/multi_expert/"
+    },
+    {
+      "name": "weights-exp5-data-scaling-task-specific.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp5-data-scaling-task-specific.zip",
+      "bytes": 1157884860,
+      "sha256": "300b9db2bab2d8235330008fc60f2bea081303acd02b8005819cd05e1b02bd9a",
+      "files": 60,
+      "unpacked_bytes": 1306509469,
+      "directory": "01_weights/06_exp5_data_scaling/task_specific/"
+    },
+    {
+      "name": "weights-exp7-flowchart-hyperparams-part1.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp7-flowchart-hyperparams-part1.zip",
+      "bytes": 540037443,
+      "sha256": "d3f993119a851ecb8abe68e9d4d06356f85d211fd0d44334735073df381cded7",
+      "files": 72,
+      "unpacked_bytes": 647718731,
+      "directory": "01_weights/07_exp7_flowchart_hyperparams/"
+    },
+    {
+      "name": "weights-exp7-flowchart-hyperparams-part2.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp7-flowchart-hyperparams-part2.zip",
+      "bytes": 1251390062,
+      "sha256": "73450c5c8ccb135e91e92d7b23a88209049098af7b8c8d25a7f46a8e7c8d73ed",
+      "files": 72,
+      "unpacked_bytes": 1414491183,
+      "directory": "01_weights/07_exp7_flowchart_hyperparams/"
+    },
+    {
+      "name": "weights-main-multi-expert.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-main-multi-expert.zip",
+      "bytes": 936888041,
+      "sha256": "8248d1ccf0b21fbcb1c66b76b0d017eec8d1b7d9d29bbe9d668c170b3d925fee",
+      "files": 49,
+      "unpacked_bytes": 1034102077,
+      "directory": "01_weights/01_main_multi_expert/"
+    },
+    {
+      "name": "weights-peft-baselines.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-peft-baselines.zip",
+      "bytes": 40809294,
+      "sha256": "b3f4f5602610245182bf84245ec83ffe71e59a8011cfa879528f632adcbb11a5",
+      "files": 96,
+      "unpacked_bytes": 119110230,
+      "directory": "01_weights/04_peft_baselines/"
+    },
+    {
+      "name": "weights-single-lora-baselines.zip",
+      "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-single-lora-baselines.zip",
+      "bytes": 1608160721,
+      "sha256": "776790c177a563caa9bd05bb4c74031b100185b2aa9eb3ca06132924b9456e20",
+      "files": 41,
+      "unpacked_bytes": 1750024516,
+      "directory": "01_weights/02_single_lora_baselines/"
+    }
+  ]
+}

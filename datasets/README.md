@@ -2,6 +2,8 @@
 
 This directory stores the structured datasets, exact split tables, FlowChart diagrams/sources, and Image manifests required to reproduce Req2Inst.
 
+For trained adapters, archived predictions and evaluation caches, see the [v1.0.0 download guide](../docs/data-and-artifacts.md#release-downloads).
+
 ## Partition Summary
 
 [`splits.csv`](splits.csv) assigns every sample (`4,972` rows total) to a unique `row_id`, `domain`, `source_id`, `group_id` (Union-Find connected component), and `split` (`train` / `val` / `test`). [`split_audit.json`](split_audit.json) records the verified audit (**3,431** origins, **1,754** connected groups, **25,151** isolation keys, **0** cross-split leaks).
