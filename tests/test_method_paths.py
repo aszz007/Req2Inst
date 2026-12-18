@@ -1,4 +1,3 @@
-"""CPU checks for routing and complete paired evaluation."""
 import csv
 import hashlib
 import json
@@ -29,7 +28,6 @@ class MethodPaths(unittest.TestCase):
             top2_routes([[0, 0, 0]])
 
     def test_instruction(self):
-        # Import the lightweight model and registry without optional GPU packages.
         import importlib
         import sys
         from types import ModuleType, SimpleNamespace

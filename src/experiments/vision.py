@@ -12,7 +12,6 @@ from .prompts import generation_config, prompt
 
 
 def load_qwen3vl_processor(model_dir: Path) -> Qwen3VLProcessor:
-    """Construct Qwen3VLProcessor for image+text without requiring torchvision video processor."""
     img_proc = AutoImageProcessor.from_pretrained(str(model_dir), use_fast=False)
     tok = AutoTokenizer.from_pretrained(str(model_dir))
     ct_path = model_dir / "chat_template.json"
@@ -103,7 +102,7 @@ def paired(language, processor, assets, rows, folder, messages):
 
     check = folder.parent.parent / "VisionCheck.json"
     if not check.exists():
-        sample = [r for d in ("image", "uml") for r in [z for _, z in chosen if z["domain"] == d][:2]]
+        sample = [r for d in ("image", "flowchart") for r in [z for _, z in chosen if z["domain"] == d][:2]]
         assert len(sample) == 4
 
         @torch.inference_mode()
@@ -136,7 +135,7 @@ def paired(language, processor, assets, rows, folder, messages):
         )
     size = read(check)["batch"]
     print("VLM verified batch", size, flush=True)
-    for d in ("image", "uml"):
+    for d in ("image", "flowchart"):
         subset = [r for i, r in chosen if r["domain"] == d]
         if not subset:
             continue
@@ -163,9 +162,7 @@ def messages(row, mode, image):
         return messages
     prompts_cfg = read(Path(__file__).with_name("visual_prompts.json"))
     prompt_key = row["domain"]
-    if prompt_key == "uml" and "flowchart" in prompts_cfg:
-        prompt_key = "flowchart"
-    elif prompt_key == "image" and (
+    if prompt_key == "image" and (
         row["row_id"].startswith("image:design2code_") or row["row_id"].startswith("image:webpage_")
     ) and "image_ui" in prompts_cfg:
         prompt_key = "image_ui"

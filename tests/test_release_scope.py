@@ -1,4 +1,3 @@
-"""Offline checks for the paper comparison."""
 import json
 import tempfile
 import unittest

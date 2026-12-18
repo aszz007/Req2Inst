@@ -43,9 +43,7 @@ def _col_letters_to_index(letters: str) -> int:
 
 
 def read_xlsx_rows(path: Path, sheet: Optional[str | int] = None) -> List[Dict[str, Any]]:
-    """Read an .xlsx worksheet into a list of row dicts using only Python stdlib."""
     with zipfile.ZipFile(path, "r") as zf:
-        # 1. Shared strings table (optional)
         shared_strings: List[str] = []
         if "xl/sharedStrings.xml" in zf.namelist():
             root_ss = ET.fromstring(zf.read("xl/sharedStrings.xml"))
@@ -53,7 +51,6 @@ def read_xlsx_rows(path: Path, sheet: Optional[str | int] = None) -> List[Dict[s
                 parts = [t.text or "" for t in si.findall(".//main:t", _XLSX_NS)]
                 shared_strings.append("".join(parts))
 
-        # 2. Resolve worksheet XML path via workbook.xml + rels
         wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
         sheets_el = wb_root.findall(".//main:sheets/main:sheet", _XLSX_NS)
         if not sheets_el:
@@ -92,7 +89,6 @@ def read_xlsx_rows(path: Path, sheet: Optional[str | int] = None) -> List[Dict[s
         if target not in zf.namelist():
             raise ValueError(f"Worksheet target '{target}' missing in {path}")
 
-        # 3. Parse rows and cells
         ws_root = ET.fromstring(zf.read(target))
         raw_rows: List[List[Any]] = []
         for row_el in ws_root.findall(".//main:sheetData/main:row", _XLSX_NS):
@@ -146,7 +142,6 @@ def read_xlsx_rows(path: Path, sheet: Optional[str | int] = None) -> List[Dict[s
 
 
 def read_table_rows(path: Path, sheet: Optional[str | int] = None) -> List[Dict[str, Any]]:
-    """Read either .xlsx or .csv into a list of row dicts."""
     suffix = path.suffix.lower()
     if suffix == ".xlsx":
         return read_xlsx_rows(path, sheet=sheet)
@@ -198,13 +193,6 @@ def convert_long_table(
     min_score: float = 1.0,
     max_score: float = 5.0,
 ) -> Dict[str, Any]:
-    """Convert allow-listed long-format ratings into human_eval_stats.py JSON schema.
-
-    Non-allowlisted columns are ignored and never written to the output JSON.
-    Original rater identifiers are replaced with deterministic anonymous labels
-    (`rater_01`, `rater_02`, ...) while preserving identical rater ordering across
-    all methods and dimensions.
-    """
     if not rows:
         raise ValueError("Input table is empty")
 
@@ -215,12 +203,10 @@ def convert_long_table(
         raise ValueError(f"Missing required columns: {missing_cols}")
     dropped_col_count = len(present_cols - allow_cols)
 
-    # Preserve first-seen deterministic ordering while assigning anonymous IDs
     raw_to_anon: Dict[str, str] = {}
     methods_order: List[str] = []
     items_order: List[str] = []
     seen_tuples = set()
-    # ratings[method][dim][anon_rater][item_id] = float
     ratings: Dict[str, Dict[str, Dict[str, Dict[str, float]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(dict))
     )
@@ -259,7 +245,6 @@ def convert_long_table(
     if reference_method not in ratings:
         raise ValueError(f"Reference method '{reference_method}' not found in methods: {methods_order}")
 
-    # Validate complete & consistent rater/item/dimension grids across all methods
     rater_means: Dict[str, Dict[str, List[float]]] = {}
     for method in methods_order:
         rater_means[method] = {}
@@ -284,7 +269,6 @@ def convert_long_table(
                 means_in_order.append(sum(vals) / len(vals))
             rater_means[method][dim] = means_in_order
 
-    # Krippendorff reliability matrices for the reference method: shape (n_raters, n_items)
     krippendorff: Dict[str, List[List[float]]] = {}
     for dim in allowed_dimensions:
         krippendorff[dim] = [
@@ -309,26 +293,6 @@ def convert_wide_workbooks(
     mapping: Dict[str, Any],
     krippendorff_rows: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Convert wide-format human evaluation sheets via an explicit allow-list field mapping.
-
-    `mapping` schema:
-      {
-        "reference_method": "Req2Inst",
-        "dimensions": ["Clarity", "Completeness", "Usability"],
-        "rater_means_sheet": {
-          "rater_id_column": "anonymous_rater_id",
-          "method_dimension_columns": {
-            "Req2Inst": {"Clarity": "req2inst_clarity", ...},
-            "LoRA (Task-Specific)": {"Clarity": "lora_ts_clarity", ...}
-          }
-        },
-        "krippendorff_sheet": {
-          "rater_id_column": "anonymous_rater_id",
-          "item_id_column": "item_id",
-          "dimension_columns": {"Clarity": "Clarity", "Completeness": "Completeness", "Usability": "Usability"}
-        }
-      }
-    """
     if not rater_means_rows:
         raise ValueError("rater_means sheet is empty")
 

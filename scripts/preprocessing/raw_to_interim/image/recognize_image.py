@@ -1,14 +1,3 @@
-"""
-图像离线识别脚本（论文 Section 3.1.2 / Section 4.2 / Table 1）
-功能：
-  - 批量识别 MS COCO 图像（默认 BLIP-2，可选 Qwen3-VL-8B）与 Design2Code UI 设计截图（Qwen3-VL-8B）
-  - 输出结构化 JSON 识别结果到 outputs/recognition_results/image/ 目录
-
-用法：
-  python scripts/preprocessing/raw_to_interim/image/recognize_image.py --source-type coco --backend blip2 --input data/raw/image/coco_500
-  python scripts/preprocessing/raw_to_interim/image/recognize_image.py --source-type ui_screenshot --backend qwen3_vl --input data/raw/image/design2code_500
-"""
-
 import argparse
 import json
 import os
@@ -17,9 +6,6 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict
 
-# 添加项目根目录到Python路径
-# 脚本位于: scripts/preprocessing/raw_to_interim/image/recognize_image.py
-# 需要向上4层到达项目根目录
 current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
@@ -29,7 +15,6 @@ from config.settings import get_path_config
 
 
 def parse_args():
-    """解析命令行参数"""
     parser = argparse.ArgumentParser(description='批量离线识别 MS COCO 图像（BLIP-2 / Qwen3-VL-8B）或 UI 设计截图（Qwen3-VL-8B）')
     parser.add_argument(
         '--source-type',
@@ -98,7 +83,6 @@ def _recognize_with_model(model, image_path: str, source_type: str, backend: str
 
 
 def recognize_single_image(image_path: str, version: str = 'qwen3', source_type: str = 'coco', backend: str = None) -> Dict:
-    """识别单张图片"""
     image_path = Path(image_path)
 
     if not image_path.exists():
@@ -121,7 +105,6 @@ def recognize_single_image(image_path: str, version: str = 'qwen3', source_type:
     result['image_name'] = image_path.name
     result['model_version'] = resolved_backend
 
-    # 显示结果
     print(f"\n{'='*80}")
     print(f"识别结果")
     print(f"{'='*80}")
@@ -152,22 +135,11 @@ def batch_recognize_images(
     source_type: str = 'coco',
     backend: str = None,
 ) -> List[Dict]:
-    """
-    批量识别文件夹中的所有图像
-
-    Args:
-        image_folder: 图片文件夹路径
-        version: 兼容参数（'qwen3' 或 'blip2'）
-        output_file: 输出JSON文件路径（None则自动生成）
-        source_type: 'coco' 或 'ui_screenshot'
-        backend: 'blip2' 或 'qwen3_vl'
-    """
     image_folder = Path(image_folder)
 
     if not image_folder.exists():
         raise FileNotFoundError(f"文件夹不存在: {image_folder}")
 
-    # 获取所有图片文件（去重）
     image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp']
     image_files = set()
     for ext in image_extensions:
@@ -190,14 +162,12 @@ def batch_recognize_images(
         print("[警告] 未找到任何图片文件")
         return []
 
-    # 初始化模型
     print(f"[模型加载] 正在加载 {resolved_backend} 视觉模型...")
     model = _load_backend(resolved_backend)
     model_info = model.get_model_info()
     print(f"[模型信息] {model_info['model_name']}")
     print(f"[设备] {model_info['device']}\n")
 
-    # 批量识别
     results = []
     success_count = 0
     fail_count = 0
@@ -209,7 +179,6 @@ def batch_recognize_images(
         try:
             result = _recognize_with_model(model, str(image_path), source_type, resolved_backend)
 
-            # 添加元数据
             result['image_path'] = str(image_path)
             result['image_name'] = image_path.name
             result['model_version'] = resolved_backend
@@ -238,7 +207,6 @@ def batch_recognize_images(
                 'error': str(e)
             })
 
-    # 确定输出路径
     if output_file is None:
         path_cfg = get_path_config()
         output_dir = path_cfg.IMAGE_RECOGNITION_DIR
@@ -250,11 +218,9 @@ def batch_recognize_images(
         output_file = Path(output_file)
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
-    # 保存结果
     with open(output_file, 'w', encoding='utf-8') as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
 
-    # 打印统计信息
     print(f"\n{'='*80}")
     print(f"批量识别完成")
     print(f"{'='*80}")
@@ -269,7 +235,6 @@ def batch_recognize_images(
 
 
 def main():
-    """主函数"""
     args = parse_args()
 
     resolved_backend = _resolve_backend(args.source_type, backend=args.backend, version=args.version)
@@ -282,7 +247,6 @@ def main():
     print("=" * 80 + "\n")
 
     try:
-        # 单图识别模式
         if args.single:
             result = recognize_single_image(
                 args.single,
@@ -291,7 +255,6 @@ def main():
                 backend=resolved_backend,
             )
 
-            # 保存结果
             path_cfg = get_path_config()
             output_dir = path_cfg.IMAGE_RECOGNITION_DIR
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -304,9 +267,7 @@ def main():
 
             print(f"结果已保存至: {output_file}")
 
-        # 批量识别模式
         else:
-            # 确定输入路径
             if args.input:
                 image_folder = args.input
             else:
@@ -318,7 +279,6 @@ def main():
                 print(f"[提示] 使用默认输入目录: {image_folder}")
                 print(f"[提示] 可使用 --input 参数指定其他目录\n")
 
-            # 批量识别
             results = batch_recognize_images(
                 image_folder=image_folder,
                 version=args.version,
@@ -327,13 +287,11 @@ def main():
                 backend=resolved_backend,
             )
 
-            # 展示部分结果示例
             if results and results[0].get('recognition_status') == 'success':
                 print("\n" + "="*80)
                 print("结果示例（第一张图片）")
                 print("="*80)
                 first_result = results[0]
-                # 只显示关键字段
                 sample = {
                     'image_name': first_result.get('image_name'),
                     'model_version': first_result.get('model_version'),

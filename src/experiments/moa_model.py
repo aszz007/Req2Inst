@@ -1,6 +1,4 @@
-﻿"""Qwen3 with the sequence-level MoA routing specified for Req2Inst."""
-
-import json
+﻿import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -15,7 +13,7 @@ from transformers.masking_utils import (
     create_sliding_window_causal_mask,
 )
 
-DOMAINS = ("text", "image", "uml")
+DOMAINS = ("text", "image", "flowchart")
 PROJECTIONS = ("q_proj", "k_proj", "v_proj", "o_proj")
 ALL_PROJECTIONS = PROJECTIONS + ("gate_proj", "up_proj", "down_proj")
 _dispatch = ContextVar("moa_dispatch")
@@ -61,8 +59,6 @@ class ExpertProjection(nn.Module):
 
 
 class MoA(nn.Module):
-    """Three Qwen3 adapters with an independently supervised router at each layer."""
-
     def __init__(self, base, adapters: Path, rank, alpha, dropout):
         super().__init__()
         self.base = base.requires_grad_(False)
@@ -134,7 +130,6 @@ class MoA(nn.Module):
         self.active_expert = DOMAINS.index(expert)
 
     def forward(self, **inputs):
-        """Use a single selected expert for the complete fresh decode."""
         with dispatch(self.active_expert):
             return self.base(**inputs)
 
@@ -150,7 +145,6 @@ class MoA(nn.Module):
                 parameter.copy_(state[key])
 
     def layers(self, input_ids, attention_mask, prompt_end, domain=None, forced=None):
-        """Compute slot logits at the last real prompt token before each block."""
         decoder = self.base.model
         hidden = decoder.embed_tokens(input_ids)
         cache_position = torch.arange(hidden.size(1), device=hidden.device)

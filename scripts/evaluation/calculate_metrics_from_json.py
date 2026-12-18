@@ -1,25 +1,3 @@
-"""
-Calculate Metrics from JSON - Fast Metric Recalculation
-从JSON快速计算指标 - 无需重新生成预测
-
-功能:
-  - 从保存的predictions JSON文件读取数据
-  - 快速重新计算评估指标
-  - 支持调整评估阈值
-  - 避免重复生成指令，节省时间
-
-环境要求: instruction_generator
-运行方式: python scripts/evaluation/calculate_metrics_from_json.py --input path/to/predictions.json
-
-使用场景:
-  - 调整评估阈值后重新计算指标
-  - 对比不同阈值配置的效果
-  - 快速验证评估逻辑修改
-
-作者: Evaluation System
-日期: 2025-02-12
-"""
-
 import sys
 import json
 import argparse
@@ -27,7 +5,6 @@ from pathlib import Path
 from typing import Dict, List
 from datetime import datetime
 
-# 添加项目根目录到路径
 project_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -38,15 +15,6 @@ logger = get_logger('evaluation.calculate_metrics_from_json')
 
 
 def load_predictions_json(filepath: str) -> Dict:
-    """
-    加载预测数据JSON文件
-
-    Args:
-        filepath: JSON文件路径
-
-    Returns:
-        dict: 包含inputs, predictions, references的字典
-    """
     filepath = Path(filepath)
 
     if not filepath.exists():
@@ -57,7 +25,6 @@ def load_predictions_json(filepath: str) -> Dict:
     with open(filepath, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
-    # 提取samples数据
     samples = data.get('samples', [])
 
     if not samples:
@@ -89,29 +56,12 @@ def calculate_metrics(
         use_and_logic: bool = None,
         format_threshold: float = None
 ) -> Dict:
-    """
-    计算评估指标
-
-    Args:
-        predictions: 预测列表
-        references: 参考列表
-        use_bertscore: 是否使用BERTScore
-        rouge_threshold: ROUGE-L阈值（None使用配置默认值）
-        bertscore_threshold: BERTScore阈值（None使用配置默认值）
-        use_and_logic: 是否使用AND逻辑（None使用配置默认值）
-        format_threshold: 格式阈值（None使用配置默认值）
-
-    Returns:
-        dict: 评估结果
-    """
     logger.info("=" * 80)
     logger.info("开始计算评估指标")
     logger.info("=" * 80)
 
-    # 创建评估器
     metrics = EnhancedMetrics(use_bertscore=use_bertscore)
 
-    # 过滤空预测
     valid_pairs = [
         (pred, ref) for pred, ref in zip(predictions, references)
         if pred.strip()
@@ -126,20 +76,17 @@ def calculate_metrics(
 
     logger.info(f"有效样本数: {len(valid_predictions)}/{len(predictions)}")
 
-    # 生成质量指标
     logger.info("\n[1/4] 计算生成质量指标...")
     quality_metrics = metrics.calculate_generation_quality(
         predictions=valid_predictions,
         references=valid_references
     )
 
-    # 格式指标
     logger.info("\n[2/4] 计算格式指标...")
     format_metrics = metrics.calculate_format_metrics(
         instructions=valid_predictions
     )
 
-    # 二分类指标
     logger.info("\n[3/4] 计算二分类指标...")
     binary_metrics = metrics.calculate_binary_classification_metrics(
         predictions=valid_predictions,
@@ -150,13 +97,11 @@ def calculate_metrics(
         use_and_logic=use_and_logic
     )
 
-    # 统计指标
     logger.info("\n[4/4] 计算统计指标...")
     statistical_metrics = metrics.calculate_statistical_metrics(
         instructions=valid_predictions
     )
 
-    # 组合结果
     results = {
         'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'total_samples': len(predictions),
@@ -176,18 +121,10 @@ def calculate_metrics(
 
 
 def print_metrics_summary(results: Dict, expert_name: str):
-    """
-    打印指标摘要
-
-    Args:
-        results: 评估结果
-        expert_name: 专家名称
-    """
     print("\n" + "=" * 80)
     print(f"评估结果摘要 - {expert_name}")
     print("=" * 80)
 
-    # 生成质量
     print("\n[生成质量指标]")
     quality = results['generation_quality']
     print(f"  BLEU:        {quality['bleu']:.4f}")
@@ -196,13 +133,11 @@ def print_metrics_summary(results: Dict, expert_name: str):
     if 'bertscore_f1' in quality:
         print(f"  BERTScore F1: {quality['bertscore_f1']:.4f}")
 
-    # 格式指标
     print("\n[格式指标]")
     format_m = results['format_metrics']
     print(f"  格式分数:    {format_m['avg_format_score']:.4f}")
     print(f"  通过率:      {format_m['valid_rate']:.2%}")
 
-    # 二分类指标
     print("\n[二分类指标]")
     binary = results['binary_classification']
     print(f"  Precision:   {binary['precision']:.4f}")
@@ -210,7 +145,6 @@ def print_metrics_summary(results: Dict, expert_name: str):
     print(f"  F1 Score:    {binary['f1_score']:.4f}")
     print(f"  TP: {binary['TP']:<6d}  FP: {binary['FP']:<6d}  FN: {binary['FN']:<6d}")
 
-    # 阈值配置
     print("\n[阈值配置]")
     print(f"  ROUGE-L阈值:      {binary['rouge_threshold']:.2f}")
     print(f"  BERTScore阈值:    {binary['bertscore_threshold']:.2f}")
@@ -221,14 +155,6 @@ def print_metrics_summary(results: Dict, expert_name: str):
 
 
 def save_results(results: Dict, expert_name: str, save_dir: str):
-    """
-    保存评估结果
-
-    Args:
-        results: 评估结果
-        expert_name: 专家名称
-        save_dir: 保存目录
-    """
     save_dir = Path(save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -243,19 +169,12 @@ def save_results(results: Dict, expert_name: str, save_dir: str):
 
 
 def main_single(args):
-    """
-    Original single-file metric computation logic.
-    Accepts a pre-parsed args namespace so it can be called from the unified
-    __main__ entry point without re-parsing sys.argv.
-    """
-    # 加载预测数据
     try:
         data = load_predictions_json(args.input)
     except Exception as e:
         logger.error(f"加载预测数据失败: {e}")
         sys.exit(1)
 
-    # 计算指标
     try:
         results = calculate_metrics(
             predictions=data['predictions'],
@@ -272,25 +191,18 @@ def main_single(args):
         logger.error(traceback.format_exc())
         sys.exit(1)
 
-    # 添加原始数据信息
     results['expert_name'] = data['expert_name']
     results['original_timestamp'] = data['original_timestamp']
     results['input_file'] = args.input
 
-    # 打印摘要
     print_metrics_summary(results, data['expert_name'])
 
-    # 保存结果
     save_results(results, data['expert_name'], args.save_dir)
 
     logger.info("完成!")
 
 
 def main():
-    """
-    Original entry point — kept for backward compatibility.
-    Parses its own args and delegates to main_single().
-    """
     import argparse as _argparse
     parser = _argparse.ArgumentParser(
         description='从预测JSON快速重新计算评估指标',
@@ -334,21 +246,7 @@ def main():
     main_single(args)
 
 
-# ---------------------------------------------------------------------------
-# Batch mode extensions (Phase 2 addition)
-# Do NOT modify anything above this line.
-# ---------------------------------------------------------------------------
-
 def scan_cache_files(cache_dir: Path) -> List[Path]:
-    """
-    Recursively find all *_predictions.json files under cache_dir.
-
-    Args:
-        cache_dir: Root directory to search
-
-    Returns:
-        List of matching Path objects
-    """
     cache_dir = Path(cache_dir)
     if not cache_dir.exists():
         logger.warning(f'缓存目录不存在: {cache_dir}')
@@ -357,12 +255,6 @@ def scan_cache_files(cache_dir: Path) -> List[Path]:
 
 
 def main_batch(args):
-    """
-    Handle --list, --exp, --all batch metric recomputation modes.
-
-    Args:
-        args: Parsed argparse namespace containing batch-mode flags
-    """
     cache_dir = project_root / 'outputs' / 'inference_cache'
 
     if args.list_caches:
@@ -376,7 +268,6 @@ def main_batch(args):
                 print(f)
         return
 
-    # 确定要处理的文件列表
     files = scan_cache_files(cache_dir)
 
     if args.exp:
@@ -454,13 +345,11 @@ if __name__ == "__main__":
         """
     )
 
-    # Single-file flags (--input now optional when batch flags are used)
     parser.add_argument('--input', '-i', type=str, required=False,
                         help='预测数据JSON文件路径 (single-file mode)')
     parser.add_argument('--save-dir', '-o', type=str, default='outputs/evaluations/metrics',
                         help='结果保存目录')
 
-    # Threshold flags (used by single-file mode)
     parser.add_argument('--rouge-threshold', type=float, default=None,
                         help=f'ROUGE-L阈值（默认: {EvaluationThresholds.ROUGE_L_THRESHOLD}）')
     parser.add_argument('--bertscore-threshold', type=float, default=None,
@@ -480,7 +369,6 @@ if __name__ == "__main__":
     parser.add_argument('--no-bertscore', dest='use_bertscore', action='store_false',
                         help='禁用BERTScore（加快计算速度）')
 
-    # Batch mode flags
     parser.add_argument('--list', dest='list_caches', action='store_true',
                         help='List all available inference cache files')
     parser.add_argument('--exp', type=str, default=None,

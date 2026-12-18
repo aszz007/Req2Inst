@@ -70,7 +70,6 @@ def compare(meta, metrics_cache, contrasts, suite):
                 }
             )
     holm(rows_out)
-    # Also compute Holm adjustment on cluster_p where defined
     cluster_rows = [r for r in rows_out if r["cluster_p"] is not None]
     cluster_sorted = sorted(cluster_rows, key=lambda r: r["cluster_p"])
     last = 0.0

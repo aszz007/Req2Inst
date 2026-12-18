@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""
-Experiment 6: Few-Shot vs Fine-Tuning
-
-Compare zero/few-shot prompting with base Qwen3-8B against fine-tuned LoRA-MoE
-on the text expert test set.
-
-Configurations:
-  - 0-shot  (3 runs: seed 42, 43, 44 for zero-shot consistency)
-  - 1-shot  (1 run)
-  - 3-shot  (1 run)
-  - 5-shot  (3 runs: seed 42, 43, 44)
-  - MLP Top-2 weighted logit ensemble
-
-Output: outputs/evaluations/experiments/exp6_fewshot_learning/
-"""
 
 import sys
 import random
@@ -45,7 +30,6 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'few_shot'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp6_fewshot_learning'
 
-# (n_shots, run_ids) — run_id=1 uses seed 42, run_id=2 uses seed 43, run_id=3 uses seed 44
 SHOT_CONFIGS = [
     (0, [1, 2, 3]),
     (1, [1]),
@@ -57,7 +41,6 @@ SEED_MAP = {1: 42, 2: 43, 3: 44}
 
 
 def _is_full_run_cache(cache_dir, filename):
-    """Return True if a non-test-mode cache file exists for this combination."""
     import json as _json
     filepath = Path(cache_dir) / filename
     if not filepath.exists():
@@ -77,10 +60,8 @@ def _cache_filename(n_shots, run_id):
 
 
 def _sample_examples(train_data, n, seed):
-    """Sample n diverse training examples using different source files."""
     random.seed(seed)
 
-    # Try to pick from different source CSV files for diversity
     by_source = {}
     for item in train_data:
         src = item.get('source', 'unknown')
@@ -90,7 +71,6 @@ def _sample_examples(train_data, n, seed):
     sources = list(by_source.keys())
     random.shuffle(sources)
 
-    # Round-robin across sources
     while len(selected) < n:
         for src in sources:
             if len(selected) >= n:
@@ -100,7 +80,6 @@ def _sample_examples(train_data, n, seed):
                 idx = random.randint(0, len(pool) - 1)
                 selected.append(pool.pop(idx))
 
-    # Fallback if not enough sources
     remaining = n - len(selected)
     if remaining > 0:
         all_items = [item for items in by_source.values() for item in items]
@@ -111,7 +90,6 @@ def _sample_examples(train_data, n, seed):
 
 
 def run_few_shot(n_shots, run_id, train_data, test_data, generator, args):
-    """运行或从缓存加载某(n_shots, run_id)组合的少样本推理结果。"""
     filename = _cache_filename(n_shots, run_id)
     cached = load_predictions_cache(CACHE_DIR, filename)
     if cached and not args.force_regenerate:
@@ -150,7 +128,6 @@ def run_lora_moe(test_data, args):
 
 
 def compute_runs_stats(run_metrics):
-    """Compute mean and std ROUGE-L across multiple runs."""
     rouge_vals = [
         m.get('generation_quality', {}).get('rougeL', 0)
         for m in run_metrics
@@ -225,7 +202,6 @@ def run(args):
         'lora_moe': {},
     }
 
-    # 加载基础模型（用于所有few-shot推理）
     generator = ZeroShotGenerator(use_4bit=False)
     if not generator.load_model():
         logger.error('基础模型加载失败，无法进行少样本生成')
@@ -285,7 +261,6 @@ def run(args):
     finally:
         generator.unload_model()
 
-    # LoRA-MoE基线
     logger.info('\n=== LoRA-MoE（微调） ===')
     try:
         cached = run_lora_moe(test_data, args)
@@ -315,7 +290,6 @@ def run(args):
     except Exception as e:
         logger.warning(f'绘图失败: {e}')
 
-    # 汇总
     logger.info('\n' + '=' * 80)
     logger.info('少样本一致性汇总')
     logger.info('=' * 80)

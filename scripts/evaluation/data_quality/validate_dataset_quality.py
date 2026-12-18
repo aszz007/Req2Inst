@@ -1,26 +1,3 @@
-"""
-FlowChart数据集质量验证脚本
-
-验证FlowChart数据集的质量和完整性，包括：
-1. Instruction格式完整性（三段式结构）
-2. Things to Avoid部分完整性
-3. Description与Instruction的对应关系
-4. 错误标记和空值检测
-5. Description字段的JSON有效性
-6. FlowChart关键词密度检测
-7. 内容长度合理性检测
-8. 段落重复内容检测
-9. Actors/Use Cases覆盖度检测
-
-句号检测规则（启用--enable-period-check时）：
-- Definition: 必须有实际内容且以句号结尾
-- Emphasis & Caution: 若为"-"则无需句号，否则需要句号
-- Things to Avoid: 若为"-"则无需句号，否则需要句号
-
-作者：数据集验证系统
-日期：2026-02-11
-"""
-
 import os
 import sys
 import json
@@ -32,16 +9,7 @@ from typing import Dict, List, Tuple, Any
 
 
 class FlowChartDatasetValidator:
-    """FlowChart数据集质量验证器"""
-
     def __init__(self, dataset_path: str, enable_period_check: bool = False):
-        """
-        初始化验证器
-
-        参数:
-            dataset_path: CSV数据集文件路径
-            enable_period_check: 是否检查句子结尾的句号
-        """
         self.dataset_path = dataset_path
         self.enable_period_check = enable_period_check
         self.validation_results = []
@@ -49,7 +17,6 @@ class FlowChartDatasetValidator:
         self.warning_count = 0
 
     def detect_encoding(self, filepath: str) -> str:
-        """检测文件编码"""
         try:
             with open(filepath, 'rb') as f:
                 raw_data = f.read(100000)
@@ -60,7 +27,6 @@ class FlowChartDatasetValidator:
             return 'utf-8'
 
     def load_dataset(self) -> pd.DataFrame:
-        """加载数据集，自动检测编码"""
         print(f"\n加载数据集: {os.path.basename(self.dataset_path)}")
 
         encoding = self.detect_encoding(self.dataset_path)
@@ -83,12 +49,6 @@ class FlowChartDatasetValidator:
             raise Exception(f"加载数据集失败: {e}")
 
     def validate_json_description(self, description: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        验证Description字段的JSON结构
-
-        返回:
-            (是否有效, 错误消息列表)
-        """
         errors = []
 
         if not description or pd.isna(description):
@@ -98,13 +58,15 @@ class FlowChartDatasetValidator:
         try:
             desc_json = json.loads(description)
 
-            # 检查必需字段
-            required_fields = ['actors', 'use_cases', 'relationships', 'overall_description']
+            required_fields = ['system_boundary', 'actors', 'nodes', 'edges', 'overall_description']
+            if not isinstance(desc_json, dict):
+                return False, ["Expected a FlowChart object"]
+            if set(desc_json) - set(required_fields):
+                errors.append("Unexpected FlowChart fields")
             for field in required_fields:
                 if field not in desc_json:
                     errors.append(f"缺少必需字段: {field}")
 
-            # 验证actors结构
             if 'actors' in desc_json:
                 if not isinstance(desc_json['actors'], list):
                     errors.append("'actors'应该是列表")
@@ -113,30 +75,21 @@ class FlowChartDatasetValidator:
                         if not isinstance(actor, dict) or 'name' not in actor:
                             errors.append(f"actors索引{idx}结构无效")
 
-            # 验证use_cases结构
-            if 'use_cases' in desc_json:
-                if not isinstance(desc_json['use_cases'], list):
-                    errors.append("'use_cases'应该是列表")
-                else:
-                    for idx, uc in enumerate(desc_json['use_cases']):
-                        if not isinstance(uc, dict):
-                            errors.append(f"use_cases索引{idx}结构无效")
-                        elif 'name' not in uc:
-                            errors.append(f"use_cases索引{idx}缺少'name'字段")
-
-            # 验证relationships结构
-            if 'relationships' in desc_json:
-                if not isinstance(desc_json['relationships'], list):
-                    errors.append("'relationships'应该是列表")
-                else:
-                    for idx, rel in enumerate(desc_json['relationships']):
-                        if not isinstance(rel, dict):
-                            errors.append(f"relationships索引{idx}结构无效")
-                        else:
-                            required_rel_fields = ['type', 'from', 'to']
-                            for field in required_rel_fields:
-                                if field not in rel:
-                                    errors.append(f"relationships索引{idx}缺少'{field}'字段")
+            nodes = desc_json.get("nodes")
+            edges = desc_json.get("edges")
+            if not isinstance(nodes, list) or not nodes or not isinstance(edges, list) or not edges:
+                return False, errors + ["Expected non-empty node and edge lists"]
+            ids = set()
+            for idx, node in enumerate(nodes):
+                if (not isinstance(node, dict) or not node.get("id") or node["id"] in ids
+                        or node.get("type") not in {"start", "action", "decision", "end"}
+                        or not node.get("label")):
+                    errors.append(f"Invalid FlowChart node {idx}")
+                    continue
+                ids.add(node["id"])
+            for idx, edge in enumerate(edges):
+                if not isinstance(edge, dict) or edge.get("from") not in ids or edge.get("to") not in ids:
+                    errors.append(f"Invalid FlowChart edge {idx}")
 
         except json.JSONDecodeError as e:
             errors.append(f"JSON格式无效: {str(e)}")
@@ -148,15 +101,6 @@ class FlowChartDatasetValidator:
         return len(errors) == 0, errors
 
     def validate_three_part_format(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        验证三段式指令格式:
-        - Definition: ...
-        - Emphasis & Caution: ...
-        - Things to Avoid: ...
-
-        返回:
-            (是否有效, 错误消息列表)
-        """
         errors = []
 
         if not instruction or pd.isna(instruction) or instruction.strip() == '':
@@ -204,21 +148,11 @@ class FlowChartDatasetValidator:
         return is_valid, errors
 
     def check_things_to_avoid_completeness(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        检查Things to Avoid部分是否完整，不只是复制回来的
-
-        注意：根据项目规范，Things to Avoid可以是实际内容或显式"-"
-        因此"-"是有效值，不应报警告
-
-        返回:
-            (是否完整, 警告消息列表)
-        """
         warnings = []
 
         if not instruction or pd.isna(instruction):
             return False, ["Instruction为空"]
 
-        # 提取Things to Avoid部分
         avoid_pattern = r'Things to Avoid:\s*(.+?)(?:\n|$)'
         match = re.search(avoid_pattern, instruction, re.DOTALL)
 
@@ -228,16 +162,13 @@ class FlowChartDatasetValidator:
 
         avoid_content = match.group(1).strip()
 
-        # 检查是否为显式的"-"（这是有效的，根据项目规范）
         if avoid_content == '-':
-            return True, []  # "-"是有效值，不报警告
+            return True, []
 
-        # 检查是否为空
         if not avoid_content:
             warnings.append("Things to Avoid内容为空")
             return False, warnings
 
-        # 检查是否为常见的不完整模式（但排除"-"）
         incomplete_patterns = [
             r'^TBD\s*$',
             r'^TODO\s*$',
@@ -257,19 +188,6 @@ class FlowChartDatasetValidator:
         instruction: str,
         row_num: int
     ) -> Tuple[bool, List[str]]:
-        """
-        验证Instruction是否与Description对应
-
-        检查项：
-        1. Description中的关键实体是否在Instruction中出现
-        2. Use case名称是否被引用
-        3. Actor名称是否被提及
-
-        注意：这些检查可能产生误报，因为指令可能使用同义词或更通用的描述
-
-        返回:
-            (是否有效, 警告消息列表)
-        """
         warnings = []
 
         if not description or not instruction:
@@ -279,39 +197,23 @@ class FlowChartDatasetValidator:
         try:
             desc_json = json.loads(description)
 
-            # 提取关键实体
             actors = [actor.get('name', '').lower() for actor in desc_json.get('actors', [])]
-            use_cases = [uc.get('name', '').lower() for uc in desc_json.get('use_cases', [])]
-
+            nodes = desc_json.get("nodes", [])
+            actions = [n["label"].lower() for n in nodes if n.get("type") == "action"]
             instruction_lower = instruction.lower()
+            if actions and not any(label in instruction_lower for label in actions):
+                warnings.append("No action label appears in the instruction")
 
-            # 检查use cases是否被提及（宽松检查）
-            use_cases_mentioned = sum(1 for uc in use_cases if uc and uc in instruction_lower)
-            if len(use_cases) > 0 and use_cases_mentioned == 0:
-                # 只在完全没有提及时才报警告
-                warnings.append("Description中的use cases似乎没有在Instruction中提及")
-
-            # 检查actors是否被提及（宽松检查）
             actors_mentioned = sum(1 for actor in actors if actor and actor in instruction_lower)
             if len(actors) > 0 and actors_mentioned == 0:
-                # 只在完全没有提及时才报警告
                 warnings.append("Description中的actors似乎没有在Instruction中提及")
 
-            # 检查关系类型（可选检查，因为可能用不同词汇表达）
-            relationships = desc_json.get('relationships', [])
-            has_include = any(rel.get('type') == 'include' for rel in relationships)
-            has_extend = any(rel.get('type') == 'extend' for rel in relationships)
-
-            # 这些检查比较宽松，允许多种表达方式
-            if has_include:
-                include_keywords = ['include', 'required', 'mandatory', 'must', 'prerequisite']
-                if not any(keyword in instruction_lower for keyword in include_keywords):
-                    warnings.append("Description有'include'关系但Instruction中可能未体现")
-
-            if has_extend:
-                extend_keywords = ['extend', 'optional', 'conditional', 'may', 'can']
-                if not any(keyword in instruction_lower for keyword in extend_keywords):
-                    warnings.append("Description有'extend'关系但Instruction中可能未体现")
+            if any(n.get("kind") == "required" for n in nodes):
+                if not any(k in instruction_lower for k in ("required", "mandatory", "must", "prerequisite")):
+                    warnings.append("Check that the instruction conveys required steps")
+            if any(n.get("type") == "decision" for n in nodes):
+                if not any(k in instruction_lower for k in ("if ", "when ", "optional", "conditional", "branch", "retry")):
+                    warnings.append("Check that the instruction conveys conditional branches")
 
         except json.JSONDecodeError:
             warnings.append("无法解析Description的JSON进行对应关系检查")
@@ -320,23 +222,15 @@ class FlowChartDatasetValidator:
             warnings.append(f"检查对应关系时出错: {str(e)}")
             return False, warnings
 
-        # 如果有警告，这是潜在问题但不一定无效（可能是误报）
         return len(warnings) == 0, warnings
 
     def check_error_markers(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        检查instruction中的ERROR标记
-
-        返回:
-            (是否干净, 错误消息列表)
-        """
         errors = []
 
         if not instruction or pd.isna(instruction):
             errors.append("Instruction为空")
             return False, errors
 
-        # 检查各种ERROR格式
         error_patterns = [
             r'ERROR\s*:',
             r'error\s*:',
@@ -353,14 +247,6 @@ class FlowChartDatasetValidator:
         return True, []
 
     def validate_keyword_density(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        检查FlowChart关键术语密度
-
-        验证Instruction是否包含足够的FlowChart相关关键词
-
-        返回:
-            (是否合格, 警告消息列表)
-        """
         warnings = []
 
         if not instruction or pd.isna(instruction):
@@ -369,15 +255,13 @@ class FlowChartDatasetValidator:
 
         instruction_lower = instruction.lower()
 
-        # FlowChart关键术语分类
         flowchart_keywords = {
-            'relationships': ['include', 'extend', 'association', 'generalization', 'dependency'],
-            'elements': ['actor', 'use case', 'usecase', 'use-case', 'system', 'boundary'],
+            'edges': ['sequence', 'branch', 'handoff', 'transition', 'loop'],
+            'elements': ['actor', 'action', 'step', 'decision', 'swimlane', 'system', 'boundary'],
             'qualifiers': ['required', 'optional', 'mandatory', 'conditional', 'prerequisite'],
             'workflow': ['workflow', 'process', 'interaction', 'execute', 'implement', 'trigger']
         }
 
-        # 统计每类关键词的出现次数
         category_counts = {}
         total_keywords = 0
 
@@ -386,11 +270,9 @@ class FlowChartDatasetValidator:
             category_counts[category] = count
             total_keywords += count
 
-        # 检查是否至少包含3个FlowChart关键词
         if total_keywords < 3:
             warnings.append(f"FlowChart关键术语过少(仅{total_keywords}个)，可能缺乏专业性")
 
-        # 检查是否至少有2个类别有关键词
         categories_with_keywords = sum(1 for count in category_counts.values() if count > 0)
         if categories_with_keywords < 2:
             warnings.append(f"FlowChart关键术语类别单一(仅{categories_with_keywords}类)，建议增加多样性")
@@ -398,33 +280,22 @@ class FlowChartDatasetValidator:
         return len(warnings) == 0, warnings
 
     def validate_content_length(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        检查各段内容长度合理性
-
-        验证三段式指令中每段内容的长度是否在合理范围内
-
-        返回:
-            (是否合格, 警告消息列表)
-        """
         warnings = []
 
         if not instruction or pd.isna(instruction):
             warnings.append("Instruction为空")
             return False, warnings
 
-        # 提取三段内容
         definition_match = re.search(r'Definition:\s*(.+?)(?=\n(?:Emphasis|$))', instruction, re.DOTALL)
         emphasis_match = re.search(r'Emphasis & Caution:\s*(.+?)(?=\nThings to Avoid:|$)', instruction, re.DOTALL)
         avoid_match = re.search(r'Things to Avoid:\s*(.+?)$', instruction, re.DOTALL)
 
-        # 定义最小长度（字符数）
         min_lengths = {
             'Definition': 50,
-            'Emphasis & Caution': 10,  # 允许"-"所以最小为10
-            'Things to Avoid': 10      # 允许"-"所以最小为10
+            'Emphasis & Caution': 10,
+            'Things to Avoid': 10
         }
 
-        # 检查Definition长度
         if definition_match:
             definition_content = definition_match.group(1).strip()
             def_len = len(definition_content)
@@ -433,20 +304,18 @@ class FlowChartDatasetValidator:
             if def_len < min_len:
                 warnings.append(f"Definition过短({def_len}字符)，可能不完整")
 
-        # 检查Emphasis & Caution长度
         if emphasis_match:
             emphasis_content = emphasis_match.group(1).strip()
-            if emphasis_content != '-':  # 不检查"-"的情况
+            if emphasis_content != '-':
                 emp_len = len(emphasis_content)
                 min_len = min_lengths['Emphasis & Caution']
 
                 if emp_len < min_len:
                     warnings.append(f"Emphasis & Caution过短({emp_len}字符)，可能不完整")
 
-        # 检查Things to Avoid长度
         if avoid_match:
             avoid_content = avoid_match.group(1).strip()
-            if avoid_content != '-':  # 不检查"-"的情况
+            if avoid_content != '-':
                 avoid_len = len(avoid_content)
                 min_len = min_lengths['Things to Avoid']
 
@@ -456,40 +325,27 @@ class FlowChartDatasetValidator:
         return len(warnings) == 0, warnings
 
     def validate_content_duplication(self, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        检查段落间重复内容
-
-        验证三段式指令的各段之间是否存在过多重复内容
-
-        返回:
-            (是否合格, 警告消息列表)
-        """
         warnings = []
 
         if not instruction or pd.isna(instruction):
             warnings.append("Instruction为空")
             return False, warnings
 
-        # 提取三段内容
         definition_match = re.search(r'Definition:\s*(.+?)(?=\n(?:Emphasis|$))', instruction, re.DOTALL)
         emphasis_match = re.search(r'Emphasis & Caution:\s*(.+?)(?=\nThings to Avoid:|$)', instruction, re.DOTALL)
         avoid_match = re.search(r'Things to Avoid:\s*(.+?)$', instruction, re.DOTALL)
 
         if not (definition_match and emphasis_match and avoid_match):
-            # 如果无法提取，不检查重复
             return True, []
 
         definition_content = definition_match.group(1).strip().lower()
         emphasis_content = emphasis_match.group(1).strip().lower()
         avoid_content = avoid_match.group(1).strip().lower()
 
-        # 跳过"-"的检查
         if emphasis_content == '-' or avoid_content == '-':
             return True, []
 
-        # 计算段落间的重复词汇比例
         def get_words(text):
-            # 提取单词（长度>=4的英文单词）
             words = re.findall(r'\b[a-z]{4,}\b', text)
             return set(words)
 
@@ -497,7 +353,6 @@ class FlowChartDatasetValidator:
         emp_words = get_words(emphasis_content)
         avoid_words = get_words(avoid_content)
 
-        # 检查Definition和Emphasis的重复
         if len(def_words) > 0 and len(emp_words) > 0:
             overlap_def_emp = len(def_words & emp_words)
             overlap_ratio = overlap_def_emp / min(len(def_words), len(emp_words))
@@ -505,7 +360,6 @@ class FlowChartDatasetValidator:
             if overlap_ratio > 0.7:
                 warnings.append(f"Definition和Emphasis & Caution内容重复度过高({overlap_ratio:.1%})")
 
-        # 检查Definition和Things to Avoid的重复
         if len(def_words) > 0 and len(avoid_words) > 0:
             overlap_def_avoid = len(def_words & avoid_words)
             overlap_ratio = overlap_def_avoid / min(len(def_words), len(avoid_words))
@@ -513,7 +367,6 @@ class FlowChartDatasetValidator:
             if overlap_ratio > 0.7:
                 warnings.append(f"Definition和Things to Avoid内容重复度过高({overlap_ratio:.1%})")
 
-        # 检查Emphasis和Things to Avoid的重复
         if len(emp_words) > 0 and len(avoid_words) > 0:
             overlap_emp_avoid = len(emp_words & avoid_words)
             overlap_ratio = overlap_emp_avoid / min(len(emp_words), len(avoid_words))
@@ -524,14 +377,6 @@ class FlowChartDatasetValidator:
         return len(warnings) == 0, warnings
 
     def validate_coverage(self, description: str, instruction: str, row_num: int) -> Tuple[bool, List[str]]:
-        """
-        增强版覆盖度检测
-
-        检查Description中的actors和use_cases是否都在Instruction中被充分提及
-
-        返回:
-            (是否合格, 警告消息列表)
-        """
         warnings = []
 
         if not description or not instruction:
@@ -542,11 +387,10 @@ class FlowChartDatasetValidator:
             desc_json = json.loads(description)
 
             actors = desc_json.get('actors', [])
-            use_cases = desc_json.get('use_cases', [])
+            actions = [node for node in desc_json.get("nodes", []) if node.get("type") == "action"]
 
             instruction_lower = instruction.lower()
 
-            # 统计actors覆盖率
             if actors:
                 actor_names = [actor.get('name', '').lower() for actor in actors if actor.get('name')]
                 mentioned_actors = [name for name in actor_names if name and name in instruction_lower]
@@ -555,14 +399,10 @@ class FlowChartDatasetValidator:
                 if coverage_rate < 0.5:
                     warnings.append(f"Actors覆盖率过低({coverage_rate:.0%})，仅提及{len(mentioned_actors)}/{len(actor_names)}个")
 
-            # 统计use_cases覆盖率
-            if use_cases:
-                uc_names = [uc.get('name', '').lower() for uc in use_cases if uc.get('name')]
-                mentioned_ucs = [name for name in uc_names if name and name in instruction_lower]
-                coverage_rate = len(mentioned_ucs) / len(uc_names) if uc_names else 0
-
-                if coverage_rate < 0.5:
-                    warnings.append(f"Use Cases覆盖率过低({coverage_rate:.0%})，仅提及{len(mentioned_ucs)}/{len(uc_names)}个")
+            labels = {node["label"].lower() for node in actions if node.get("label")}
+            matches = sum(label in instruction_lower for label in labels)
+            if labels and matches / len(labels) < 0.5:
+                warnings.append(f"Low action coverage ({matches}/{len(labels)})")
 
         except json.JSONDecodeError:
             warnings.append("无法解析Description的JSON进行覆盖度检查")
@@ -574,12 +414,6 @@ class FlowChartDatasetValidator:
         return len(warnings) == 0, warnings
 
     def validate_row(self, row: pd.Series, row_num: int) -> Dict[str, Any]:
-        """
-        验证单行数据
-
-        返回:
-            包含验证结果的字典
-        """
         result = {
             'row_num': row_num,
             'header': row.get('Header', 'N/A'),
@@ -591,52 +425,43 @@ class FlowChartDatasetValidator:
         description = str(row.get('Description', ''))
         instruction = str(row.get('Instruction', ''))
 
-        # 检查1: JSON Description有效性
         json_valid, json_errors = self.validate_json_description(description, row_num)
         if not json_valid:
             result['is_valid'] = False
             result['errors'].extend([f"[JSON] {err}" for err in json_errors])
 
-        # 检查2: Error标记
         error_clean, error_messages = self.check_error_markers(instruction, row_num)
         if not error_clean:
             result['is_valid'] = False
             result['errors'].extend([f"[ERROR] {err}" for err in error_messages])
 
-        # 检查3: 三段式格式
         format_valid, format_errors = self.validate_three_part_format(instruction, row_num)
         if not format_valid:
             result['is_valid'] = False
             result['errors'].extend([f"[FORMAT] {err}" for err in format_errors])
 
-        # 检查4: Things to Avoid完整性（修改后"-"是有效值）
         avoid_complete, avoid_warnings = self.check_things_to_avoid_completeness(instruction, row_num)
         if not avoid_complete:
             result['warnings'].extend([f"[AVOID] {warn}" for warn in avoid_warnings])
 
-        # 检查5: Description-Instruction对应关系（可选检查，可能误报）
         corr_valid, corr_warnings = self.validate_description_instruction_correspondence(
             description, instruction, row_num
         )
         if not corr_valid:
             result['warnings'].extend([f"[CORRESPONDENCE] {warn}" for warn in corr_warnings])
 
-        # 检查6: FlowChart关键词密度
         keyword_valid, keyword_warnings = self.validate_keyword_density(instruction, row_num)
         if not keyword_valid:
             result['warnings'].extend([f"[KEYWORD] {warn}" for warn in keyword_warnings])
 
-        # 检查7: 内容长度合理性
         length_valid, length_warnings = self.validate_content_length(instruction, row_num)
         if not length_valid:
             result['warnings'].extend([f"[LENGTH] {warn}" for warn in length_warnings])
 
-        # 检查8: 段落重复内容
         dup_valid, dup_warnings = self.validate_content_duplication(instruction, row_num)
         if not dup_valid:
             result['warnings'].extend([f"[DUPLICATION] {warn}" for warn in dup_warnings])
 
-        # 检查9: 覆盖度检测
         cov_valid, cov_warnings = self.validate_coverage(description, instruction, row_num)
         if not cov_valid:
             result['warnings'].extend([f"[COVERAGE] {warn}" for warn in cov_warnings])
@@ -644,12 +469,6 @@ class FlowChartDatasetValidator:
         return result
 
     def validate_dataset(self) -> List[Dict[str, Any]]:
-        """
-        验证整个数据集
-
-        返回:
-            每行验证结果的列表
-        """
         print("=" * 80)
         print("FlowChart数据集质量验证".center(80))
         print("=" * 80)
@@ -680,15 +499,6 @@ class FlowChartDatasetValidator:
         return results
 
     def generate_report(self, save_path: str = None) -> str:
-        """
-        生成详细验证报告
-
-        参数:
-            save_path: 可选的报告保存路径
-
-        返回:
-            报告摘要字符串
-        """
         if not self.validation_results:
             return "无验证结果。请先运行validate_dataset()。"
 
@@ -710,7 +520,6 @@ class FlowChartDatasetValidator:
 
         print(summary)
 
-        # 打印详细错误
         if invalid_rows > 0:
             print("\n" + "-" * 80)
             print("详细错误:")
@@ -724,7 +533,6 @@ class FlowChartDatasetValidator:
                     for warning in result['warnings']:
                         print(f"  警告: {warning}")
 
-        # 打印警告（只打印有效行的警告）
         if rows_with_warnings > 0:
             print("\n" + "-" * 80)
             print("详细警告:")
@@ -732,9 +540,9 @@ class FlowChartDatasetValidator:
 
             warning_count = 0
             for result in self.validation_results:
-                if result['warnings'] and result['is_valid']:  # 只显示有效行的警告
+                if result['warnings'] and result['is_valid']:
                     warning_count += 1
-                    if warning_count <= 20:  # 限制输出
+                    if warning_count <= 20:
                         print(f"\n第 {result['row_num']} 行 [{result['header'][:40]}...]:")
                         for warning in result['warnings']:
                             print(f"  警告: {warning}")
@@ -742,7 +550,6 @@ class FlowChartDatasetValidator:
             if warning_count > 20:
                 print(f"\n... 还有 {warning_count - 20} 行有警告")
 
-        # 保存到CSV
         if save_path:
             self.save_report_csv(save_path)
             print(f"\n详细报告已保存至: {save_path}")
@@ -752,7 +559,6 @@ class FlowChartDatasetValidator:
         return summary
 
     def save_report_csv(self, save_path: str):
-        """保存验证报告到CSV文件"""
         report_data = []
 
         for result in self.validation_results:
@@ -768,21 +574,13 @@ class FlowChartDatasetValidator:
         df_report.to_csv(save_path, index=False, encoding='utf-8-sig')
 
     def save_problematic_instructions(self, output_dir: str, df: pd.DataFrame):
-        """
-        保存有问题的指令到单独文件，供进一步分析
-
-        参数:
-            output_dir: 输出目录
-            df: 原始数据集DataFrame
-        """
         os.makedirs(output_dir, exist_ok=True)
 
-        # 收集所有有问题的行（有错误或警告）
         problematic_rows = []
         for result in self.validation_results:
             if not result['is_valid'] or result['warnings']:
                 row_num = result['row_num']
-                row_data = df.iloc[row_num - 1]  # 转换为0-based索引
+                row_data = df.iloc[row_num - 1]
 
                 problematic_rows.append({
                     '行号': result['row_num'],
@@ -795,7 +593,6 @@ class FlowChartDatasetValidator:
                 })
 
         if problematic_rows:
-            # 保存为CSV供LLM分析
             df_problematic = pd.DataFrame(problematic_rows)
             output_path = os.path.join(output_dir, 'problematic_instructions_for_llm_review.csv')
             df_problematic.to_csv(output_path, index=False, encoding='utf-8-sig')
@@ -803,7 +600,6 @@ class FlowChartDatasetValidator:
             print(f"\n有问题的指令已保存至: {output_path}")
             print(f"共 {len(problematic_rows)} 条需要人工或LLM审查")
 
-            # 生成简要统计
             error_only = sum(1 for r in problematic_rows if r['错误'] and not r['警告'])
             warning_only = sum(1 for r in problematic_rows if r['警告'] and not r['错误'])
             both = sum(1 for r in problematic_rows if r['错误'] and r['警告'])
@@ -815,16 +611,13 @@ class FlowChartDatasetValidator:
             print("\n没有发现问题指令")
 
     def get_error_rows(self) -> List[int]:
-        """获取有错误的行号列表"""
         return [r['row_num'] for r in self.validation_results if not r['is_valid']]
 
     def get_warning_rows(self) -> List[int]:
-        """获取有警告的行号列表"""
         return [r['row_num'] for r in self.validation_results if r['warnings']]
 
 
 def main():
-    """主函数"""
     import argparse
 
     parser = argparse.ArgumentParser(description='验证FlowChart数据集质量')
@@ -839,21 +632,17 @@ def main():
 
     args = parser.parse_args()
 
-    # 初始化验证器
     validator = FlowChartDatasetValidator(
         dataset_path=args.dataset,
         enable_period_check=args.enable_period_check
     )
 
-    # 运行验证
     start_time = datetime.now()
     results = validator.validate_dataset()
     end_time = datetime.now()
 
-    # 加载原始数据集用于保存问题指令
     df = validator.load_dataset()
 
-    # 生成报告
     if args.report_output is None:
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         args.report_output = f'outputs/validation/flowchart_validation_report_{timestamp}.csv'
@@ -862,15 +651,12 @@ def main():
 
     summary = validator.generate_report(save_path=args.report_output)
 
-    # 保存有问题的指令到单独文件供LLM分析
     problematic_output_dir = os.path.join(os.path.dirname(args.report_output), 'problematic_instructions')
     validator.save_problematic_instructions(problematic_output_dir, df)
 
-    # 打印执行时间
     duration = end_time - start_time
     print(f"\n验证完成，耗时: {duration}")
 
-    # 结果汇总
     error_count = validator.error_count
     warning_count = validator.warning_count
 

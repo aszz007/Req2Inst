@@ -1,17 +1,3 @@
-"""
-FlowChart识别脚本（简化版）
-功能：
-  - 批量识别文件夹中的FlowChart
-  - 支持Qwen2.5和Qwen3两个视觉模型版本
-  - 输出识别结果到outputs/recognition_results/flowchart/目录
-  - 直接调用VisionModel，无冗余代码
-
-用法：
-  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen3
-  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen2.5
-  python scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py --version qwen3 --input /path/to/images
-"""
-
 import argparse
 import json
 import hashlib
@@ -21,9 +7,6 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict
 
-# 添加项目根目录到Python路径
-# 脚本位于: scripts/preprocessing/raw_to_interim/flowchart/recognize_flowchart.py
-# 需要向上4层到达项目根目录
 current_dir = Path(__file__).resolve().parent
 project_root = current_dir.parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
@@ -33,18 +16,6 @@ from config.settings import get_path_config
 
 
 def extract_metadata_from_path(image_path: Path) -> dict:
-    """
-    从图片路径中提取领域和复杂度元数据
-
-    路径格式: .../domain/domain_complexity_index.png
-    例如: .../ecommerce/ecommerce_simple_001.png
-
-    Args:
-        image_path: 图片路径
-
-    Returns:
-        dict: 包含domain和complexity的字典
-    """
     match = re.fullmatch(r"(.+)_(simple|medium|complex)_\d+", image_path.stem)
     if match:
         return {"domain": match[1], "complexity": match[2]}
@@ -67,7 +38,6 @@ def _save_results(path, records):
 
 
 def parse_args():
-    """解析命令行参数"""
     parser = argparse.ArgumentParser(description='批量识别FlowChart')
     parser.add_argument(
         '--version',
@@ -108,16 +78,6 @@ def parse_args():
 
 
 def recognize_single_flowchart(image_path: str, version: str = 'qwen3', streaming: bool = False) -> Dict:
-    """
-    识别单张FlowChart
-
-    Args:
-        image_path: 图片路径
-        version: 模型版本
-
-    Returns:
-        dict: 识别结果
-    """
     image_path = Path(image_path)
 
     if not image_path.exists():
@@ -130,35 +90,29 @@ def recognize_single_flowchart(image_path: str, version: str = 'qwen3', streamin
     print(f"图片路径: {image_path}")
     print(f"{'='*80}\n")
 
-    # 初始化模型
     print(f"[模型加载] 正在加载 {version.upper()} 视觉模型...")
     model = VisionModel(version=version)
     model_info = model.get_model_info()
     print(f"[模型信息] {model_info['model_name']}")
     print(f"[设备] {model_info['device']}\n")
 
-    # 识别
     print(f"[识别中] 正在处理FlowChart...")
     result = model.recognize_flowchart(str(image_path), streaming=streaming)
 
-    # 添加元数据
     result['image_path'] = str(image_path)
     result['image_name'] = image_path.name
     result['model_version'] = version
 
-    # 提取并添加领域和复杂度信息
     metadata = extract_metadata_from_path(image_path)
     result['domain'] = metadata['domain']
     result['complexity'] = metadata['complexity']
 
-    # 显示结果
     print(f"\n{'='*80}")
     print(f"识别结果")
     print(f"{'='*80}")
     if result.get('success', False):
         print(f"识别成功")
 
-        # 尝试解析并显示简要信息
         _summary(result)
     else:
         print(f"识别失败: {result.get('error', '未知错误')}")
@@ -175,23 +129,11 @@ def batch_recognize_flowchart(
     streaming: bool = False,
     resume: bool = False
 ) -> List[Dict]:
-    """
-    批量识别文件夹中的所有FlowChart
-
-    Args:
-        image_folder: 图片文件夹路径
-        version: 模型版本（'qwen3' 或 'qwen2.5'）
-        output_file: 输出JSON文件路径（None则自动生成）
-
-    Returns:
-        list: 所有识别结果的列表
-    """
     image_folder = Path(image_folder)
 
     if not image_folder.exists():
         raise FileNotFoundError(f"文件夹不存在: {image_folder}")
 
-    # 获取所有图片文件（递归查找子文件夹，去重）
     extensions = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
     image_files = sorted(p for p in image_folder.rglob("*")
                          if p.is_file() and p.suffix.lower() in extensions)
@@ -211,7 +153,6 @@ def batch_recognize_flowchart(
         print("[警告] 未找到任何图片文件")
         return []
 
-    # 初始化模型
     if resume and not output_file:
         raise ValueError("Resume requires an output file")
     if output_file is None:
@@ -237,7 +178,7 @@ def batch_recognize_flowchart(
                 try:
                     _summary(old)
                 except (KeyError, ValueError, TypeError):
-                    pass  # Retry old schemas and malformed successful entries.
+                    pass
                 else:
                     continue
             if model is None:
@@ -255,7 +196,6 @@ def batch_recognize_flowchart(
                 _summary(item)
             else:
                 print("Failed:", item.get("error"))
-            # Bound checkpoint write amplification on long runs.
             if pending >= 10 or not output_file.exists():
                 _save_results(output_file, list(records.values()))
                 pending = 0
@@ -279,7 +219,6 @@ def batch_recognize_flowchart(
         if result.get('success', False):
             domain_stats[domain]['success'] += 1
 
-            # 检查overall_description是否完整（是否被截断）
             try:
                 desc = json.loads(result['description'])
                 if 'overall_description' in desc and desc['overall_description']:
@@ -292,7 +231,6 @@ def batch_recognize_flowchart(
         else:
             domain_stats[domain]['failed'] += 1
 
-    # 打印领域统计
     print(f"\n按领域统计:")
     print(f"{'领域':<25} {'总数':>8} {'成功':>8} {'失败':>8} {'成功率':>10}")
     print("-" * 70)
@@ -301,14 +239,12 @@ def batch_recognize_flowchart(
         success_rate = stats['success'] / stats['total'] * 100 if stats['total'] > 0 else 0
         print(f"{domain:<25} {stats['total']:>8} {stats['success']:>8} {stats['failed']:>8} {success_rate:>9.1f}%")
 
-    # 打印overall_description统计
     print(f"\noverall_description完整性检查:")
     print(f"  完整: {overall_description_complete}")
     print(f"  不完整/缺失: {overall_description_incomplete}")
     if overall_description_incomplete > 0:
         print(f"  [提示] 如果不完整率较高，可能需要增加max_new_tokens参数")
 
-    # 打印总体统计信息
     print(f"\n{'='*80}")
     print(f"批量识别完成")
     print(f"{'='*80}")
@@ -323,7 +259,6 @@ def batch_recognize_flowchart(
 
 
 def main():
-    """主函数"""
     args = parse_args()
 
     print("=" * 80)
@@ -335,11 +270,9 @@ def main():
     print("=" * 80 + "\n")
 
     try:
-        # 单图识别模式
         if args.single:
             result = recognize_single_flowchart(args.single, args.version, args.streaming)
 
-            # 保存结果
             path_cfg = get_path_config()
             output_dir = path_cfg.FLOWCHART_RECOGNITION_DIR
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -353,19 +286,15 @@ def main():
 
             print(f"结果已保存至: {output_file}")
 
-        # 批量识别模式
         else:
-            # 确定输入路径
             if args.input:
                 image_folder = args.input
             else:
-                # 使用配置中的默认测试目录
                 path_cfg = get_path_config()
                 image_folder = path_cfg.FLOWCHART_IMAGES_DIR
                 print(f"[提示] 使用默认输入目录: {image_folder}")
                 print(f"[提示] 可使用 --input 参数指定其他目录\n")
 
-            # 批量识别
             results = batch_recognize_flowchart(
                 image_folder=image_folder,
                 version=args.version,
@@ -374,13 +303,11 @@ def main():
                 resume=args.resume
             )
 
-            # 展示部分结果示例
             if results and results[0].get('success', False):
                 print("\n" + "="*80)
                 print("结果示例（第一张图片）")
                 print("="*80)
                 first_result = results[0]
-                # 只显示关键字段
                 sample = {
                     'image_name': first_result.get('image_name'),
                     'model_version': first_result.get('model_version'),

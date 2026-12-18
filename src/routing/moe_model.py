@@ -1,12 +1,3 @@
-"""
-MoE Model - Mixture of Experts for Instruction Generation
-MoE模型主类
-
-整合路由器和专家，提供统一的指令生成接口
-
-Date: 2026-02-03
-"""
-
 from typing import Dict, List, Optional, Union
 from pathlib import Path
 import json
@@ -15,17 +6,6 @@ from .expert_router import ExpertRouter, RoutingResult
 
 
 class MoEModel:
-    """
-    Req2Inst Multi-Expert LoRA 指令生成模型（论文 Section 3.3.2 & Section 4.4.6）。
-
-    支持论文中的四种路由与推理策略：
-      - `top2_weighted`（Output Ensemble，论文主方法）：由 Router MLP 选择 Top-2 专家，
-        归一化概率权重后在输出空间执行逐 token Logit 加权融合（z'_t = sum_i alpha_i z_{i,t}）；
-      - `top2_equal`：由 Router MLP 选择 Top-2 专家并以等权重 (0.5, 0.5) 执行输出级 Logit 融合；
-      - `top1`（Learned Router）：由 Router MLP 选择最高概率单专家生成；
-      - `hard`（Hard Routing）：基于输入类型的规则硬路由（无 router checkpoint 时的默认回退）。
-    """
-
     ROUTING_STRATEGIES = ('hard', 'top1', 'top2_equal', 'top2_weighted')
 
     def __init__(
@@ -37,18 +17,6 @@ class MoEModel:
             base_model_path: Optional[str] = None,
             fusion_mode: str = "logit",
     ):
-        """
-        初始化 Req2Inst Multi-Expert LoRA 模型
-
-        Args:
-            lora_weights_dir: LoRA 专家权重目录（含 text_expert/image_expert/flowchart_expert/general_expert）
-            base_models_dir: 基础模型目录
-            routing_strategy: 'top2_weighted' | 'top2_equal' | 'top1' | 'hard'
-                              （None 时若提供 router_checkpoint 则默认 'top2_weighted'，否则 'hard'）
-            router_checkpoint: 训练好的 MLP Router 检查点路径（.pt）
-            base_model_path: Qwen3-8B 基础模型路径（None 时从配置自动读取）
-            fusion_mode: 输出融合空间，默认 'logit'（论文 Eq. 5 输出级 Logit 融合）
-        """
         self.lora_weights_dir = Path(lora_weights_dir)
         self.base_models_dir = Path(base_models_dir)
         self.router_checkpoint = Path(router_checkpoint) if router_checkpoint else None
@@ -88,12 +56,11 @@ class MoEModel:
             return TextInstructionTemplate.build_prompt(content)
         if itype == 'image':
             return ImageInstructionTemplate.build_prompt(content)
-        if itype in ('flowchart', 'uml'):
+        if itype == 'flowchart':
             return FlowChartInstructionTemplate.build_prompt(content)
         return GeneralInstructionTemplate.build_prompt(content)
 
     def _ensure_mlp_decoder(self):
-        """惰性初始化 MLP Router 与 WeightedDecoder（FP16 输出级 Logit 融合）。"""
         if self._mlp_router is not None and self._weighted_decoder is not None:
             return self._mlp_router, self._weighted_decoder
 
@@ -113,7 +80,6 @@ class MoEModel:
         return router, decoder
 
     def _generate_via_mlp_routing(self, formatted_input: dict, **generation_kwargs) -> Dict:
-        """论文 Section 3.3.2 & 4.4.6：样本级 MLP Router 路由 + Top-1 / Top-2 输出级 Logit 融合。"""
         from copy import copy
         from src.experiments.ensemble import EXPERTS, route
 
@@ -148,14 +114,6 @@ class MoEModel:
             expert_variant: Optional[str] = None,
             **generation_kwargs
     ) -> Dict:
-        """
-        生成众包指令
-
-        Args:
-            input_data: 输入数据（str 文本需求或包含 'type'/'content' 的字典）
-            expert_variant: 指定专家变体（对比实验用）
-            **generation_kwargs: 生成参数（max_new_tokens 等）
-        """
         formatted_input = self._format_input(input_data)
 
         if self.routing_strategy in ('top1', 'top2_equal', 'top2_weighted') and expert_variant is None:
@@ -182,15 +140,6 @@ class MoEModel:
         }
 
     def _format_input(self, input_data: Union[str, dict]) -> dict:
-        """
-        格式化输入数据
-
-        Args:
-            input_data: 原始输入
-
-        Returns:
-            标准化的输入字典
-        """
         if isinstance(input_data, str):
             return {
                 'type': 'text',
@@ -204,15 +153,6 @@ class MoEModel:
             raise TypeError(f"Unsupported input type: {type(input_data)}")
 
     def _get_or_load_expert(self, routing_result: RoutingResult):
-        """
-        获取或加载专家模型
-
-        Args:
-            routing_result: 路由结果
-
-        Returns:
-            加载的专家实例
-        """
         expert_name = routing_result.expert_name
 
         if expert_name not in self._loaded_experts:
@@ -221,22 +161,6 @@ class MoEModel:
         return self._loaded_experts[expert_name]
 
     def _load_expert(self, routing_result: RoutingResult):
-        """
-        加载专家模型
-
-        Args:
-            routing_result: 路由结果
-
-        Returns:
-            专家实例
-
-        Note:
-            根据简化的框架：
-            - Text Expert: 1个，无需额外参数
-            - Image Expert: 1个，无需额外参数
-            - FlowChart Expert: 1个，无需额外参数
-            - General Expert: 1个，无需额外参数
-        """
         from src.experts import TextExpert, ImageExpert, FlowChartExpert, GeneralExpert
 
         expert_type = routing_result.expert_type
@@ -263,17 +187,6 @@ class MoEModel:
             expert_variant: Optional[str] = None,
             **generation_kwargs
     ) -> List[Dict]:
-        """
-        批量生成指令
-
-        Args:
-            input_list: 输入列表
-            expert_variant: 指定专家变体
-            **generation_kwargs: 生成参数
-
-        Returns:
-            结果列表
-        """
         results = []
         for input_data in input_list:
             result = self.generate_instruction(
@@ -285,7 +198,6 @@ class MoEModel:
         return results
 
     def get_router_statistics(self) -> Dict:
-        """获取路由统计信息"""
         if self.routing_strategy in ('top1', 'top2_equal', 'top2_weighted'):
             total = self._mlp_stats['total_routings']
             pct = {
@@ -301,7 +213,6 @@ class MoEModel:
         return self.router.get_routing_statistics()
 
     def reset_router_statistics(self):
-        """重置路由统计"""
         self._mlp_stats = {
             'total_routings': 0,
             'expert_usage_count': {'text': 0, 'image': 0, 'flowchart': 0, 'general': 0},
@@ -312,15 +223,6 @@ class MoEModel:
             self,
             expert_type: Optional[str] = None
     ) -> List[str]:
-        """
-        列出可用的专家
-
-        Args:
-            expert_type: 专家类型筛选
-
-        Returns:
-            专家名称列表
-        """
         if expert_type:
             return self.router.get_available_variants(expert_type)
         else:

@@ -1,28 +1,3 @@
-"""
-Prompt Tuning训练器 - Prompt Tuning方法的训练实现（对比实验）
-
-功能：
-  - 支持四种专家类型（text, image, flowchart, general）
-  - 可选BF16 训练
-  - Prompt Tuning配置（soft prompts / virtual tokens）
-  - 继承BaseTrainer的全部训练优化策略：
-      - RTX 5090自动检测与优化
-      - 自适应早停机制（patience根据专家类型和数据量）
-      - Cosine学习率调度 + Warmup
-      - 步级验证策略（FlowChart每30步，其他每50步）
-      - 训练曲线可视化
-      - 梯度检查点
-      - 权重衰减
-  - 长序列专家优化（FlowChart和General）：
-      - 更小的batch size（2 vs 4）以避免OOM
-      - 更多的梯度累积步数（8 vs 4）保持有效batch size
-      - 较少的dataloader workers（4 vs 8）节省内存
-      - 多阶段GPU缓存清理
-
-作者：Training System
-日期：2025-02-15
-"""
-
 import torch
 from typing import Optional
 from peft import (
@@ -39,18 +14,6 @@ logger = get_logger('training.prompt_tuning_trainer')
 
 
 class PromptTuningTrainer(BaseTrainer):
-    """
-    Prompt Tuning训练器 - 实现Prompt Tuning对比实验方法
-
-    继承BaseTrainer，添加Prompt Tuning特有的：
-    - 可选BF16 配置
-    - Soft Prompt（Virtual Token）参数配置
-    - Prompt Tuning权重保存
-
-    注意：调用顺序必须为 setup_model() -> prepare_data() -> train()
-    prepare_data()创建InstructionDataset时需要tokenizer已完成初始化
-    """
-
     def __init__(self,
                  expert_type: str,
                  base_model_path: Optional[str] = None,
@@ -58,17 +21,6 @@ class PromptTuningTrainer(BaseTrainer):
                  use_4bit: bool = False,
                  use_rtx5090_optimization: bool = True,
                  debug_samples: bool = False):
-        """
-        初始化Prompt Tuning训练器
-
-        Args:
-            expert_type: 专家类型（'text', 'image', 'flowchart', 'general'）
-            base_model_path: 基础模型路径（None则从配置获取）
-            output_dir: 输出目录（None则使用checkpoints/prompt_tuning/{expert_type}_expert/）
-            use_4bit: 兼容参数，必须为 False
-            use_rtx5090_optimization: 是否启用RTX 5090优化
-            debug_samples: 是否在训练开始前打印前3个训练样本（默认关闭）
-        """
         super().__init__(
             expert_type=expert_type,
             method_name='prompt_tuning',
@@ -80,10 +32,8 @@ class PromptTuningTrainer(BaseTrainer):
 
         self.use_4bit = use_4bit
 
-        # Prompt Tuning超参数（直接定义，便于实验调整）
         self.num_virtual_tokens = 10
 
-        # Prompt Tuning不支持load_best_model_at_end（会导致embedding shape mismatch）
         self.disable_load_best_model = True
 
         logger.info("BF16 training with TF32 enabled")
@@ -96,20 +46,10 @@ class PromptTuningTrainer(BaseTrainer):
         return 1, 16
 
     def setup_model(self) -> bool:
-        """
-        设置模型和Prompt Tuning配置
-
-        必须在prepare_data()之前调用，以确保tokenizer在
-        InstructionDataset初始化时已完成加载
-
-        Returns:
-            bool: 是否成功
-        """
         try:
             if not self._load_base_model(self.use_4bit):
                 return False
 
-            # 配置Prompt Tuning
             logger.info("配置Prompt Tuning...")
             peft_config = PromptTuningConfig(
                 task_type=TaskType.CAUSAL_LM,

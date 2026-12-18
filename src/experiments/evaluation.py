@@ -1,6 +1,4 @@
-﻿"""Table 3 scoring, paired statistics, oracle diagnostics and single-card ledger."""
-
-from hashlib import sha256
+﻿from hashlib import sha256
 
 
 import numpy as np
@@ -8,7 +6,7 @@ from scipy.stats import ttest_1samp
 
 from .data import EXPERTS, atomic, read, references
 
-DOMAINS = (("text", "Text"), ("image", "Image"), ("uml", "FlowChart"), ("general", "General"))
+DOMAINS = (("text", "Text"), ("image", "Image"), ("flowchart", "FlowChart"), ("general", "General"))
 BOOT = 20000
 TIE = 1e-12
 
@@ -51,7 +49,6 @@ def paired(values, groups, key):
         p = 1.0 if x[0] == 0 else 0.0
     else:
         p = float(ttest_1samp(x, 0).pvalue)
-    # Intercept-only cluster-robust t test of the row-weighted paired mean, CR1.
     from scipy.stats import t
 
     _, idx = np.unique(groups, return_inverse=True)
@@ -91,7 +88,7 @@ def assemble(work, rows):
     data = read(work / "MLP/Predictions.json")
     if data["purpose"] != "evaluation" or data["selected"] != {"mode": "logit", "temperature": 1.0}:
         raise ValueError("Expected held-out logit fusion predictions")
-    ids = [r["row_id"].replace("uml:", "flowchart:", 1) for r in rows]
+    ids = [r["row_id"] for r in rows]
     methods = {"specific", "weighted_top2", "equal_top2", "hard_by_domain", "learned_top1", "general_only"}
     if len(set(ids)) != len(ids) or set(data["outputs"]) != methods:
         raise ValueError("Invalid Test IDs or comparison methods")

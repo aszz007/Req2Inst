@@ -27,17 +27,10 @@ from scipy.stats import wilcoxon
 
 
 def krippendorff_ordinal_alpha(reliability_matrix: np.ndarray) -> float:
-    """Compute Krippendorff's alpha for ordinal data.
-
-    Args:
-        reliability_matrix: 2D array of shape (n_raters, n_units) with numeric
-            ordinal ratings (NaN for missing ratings).
-    """
     data = np.asarray(reliability_matrix, dtype=float)
     if data.ndim != 2:
         raise ValueError("reliability_matrix must be 2D (n_raters, n_units)")
 
-    # Keep only units rated by at least 2 coders
     valid_units = []
     for col in range(data.shape[1]):
         vals = data[:, col]
@@ -52,7 +45,6 @@ def krippendorff_ordinal_alpha(reliability_matrix: np.ndarray) -> float:
     level_to_idx = {v: i for i, v in enumerate(levels)}
     k = len(levels)
 
-    # Coincidence matrix O (k x k)
     coincidence = np.zeros((k, k), dtype=float)
     for vals in valid_units:
         m_u = len(vals)
@@ -75,7 +67,6 @@ def krippendorff_ordinal_alpha(reliability_matrix: np.ndarray) -> float:
     if n_total <= 1:
         return 1.0
 
-    # Ordinal metric delta^2(c, d)
     delta_sq = np.zeros((k, k), dtype=float)
     for c in range(k):
         for d in range(c + 1, k):
@@ -96,7 +87,6 @@ def krippendorff_ordinal_alpha(reliability_matrix: np.ndarray) -> float:
 
 
 def paired_wilcoxon(scores_a: list[float], scores_b: list[float]) -> dict:
-    """Two-sided Wilcoxon signed-rank test on per-rater paired mean scores."""
     a = np.asarray(scores_a, dtype=float)
     b = np.asarray(scores_b, dtype=float)
     if a.shape != b.shape or len(a) == 0:
@@ -120,22 +110,6 @@ def paired_wilcoxon(scores_a: list[float], scores_b: list[float]) -> dict:
 
 
 def analyze_json_input(data: dict) -> dict:
-    """Compute full human-evaluation statistics from a structured anonymized JSON file.
-
-    Expected schema:
-      {
-        "krippendorff": {
-          "Clarity": [[rater1_unit1, ...], ...],        # shape (11, 100)
-          "Completeness": [[...], ...],
-          "Usability": [[...], ...]
-        },
-        "rater_means": {
-          "Req2Inst": {"Clarity": [11 floats], "Completeness": [...], "Usability": [...]},
-          "BaselineA": {"Clarity": [11 floats], ...}
-        },
-        "reference_method": "Req2Inst"
-      }
-    """
     report: dict = {"krippendorff_ordinal_alpha": {}, "method_summary": {}, "wilcoxon_tests": {}}
 
     for dim, matrix in data.get("krippendorff", {}).items():

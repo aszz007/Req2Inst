@@ -1,5 +1,3 @@
-"""Compute the paper metrics from per-example scores."""
-
 import numpy as np
 
 

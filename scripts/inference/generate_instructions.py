@@ -1,35 +1,3 @@
-"""
-Automated Instruction Generation Script
-自动化指令生成脚本
-
-功能:
-  - 扫描inputs/目录下的所有输入文件
-  - 自动识别文件类型（文本/图像/FlowChart）
-  - 对于原始图像/FlowChart：自动调用识别脚本生成JSON描述
-  - 对于文本/JSON：直接读取
-  - 使用MoE系统生成众包指令
-  - 保存结果到outputs/generated_instructions/
-
-环境要求: instruction_generator (统一Conda环境，transformers==4.57.0)
-  运行前请先激活环境: conda activate instruction_generator
-
-用法:
-  # 处理inputs/目录下的所有文件
-  python scripts/inference/generate_instructions.py
-
-  # 处理指定目录
-  python scripts/inference/generate_instructions.py --input-dir path/to/inputs
-
-  # 指定输出格式
-  python scripts/inference/generate_instructions.py --output-format json
-
-  # 指定vision模型版本
-  python scripts/inference/generate_instructions.py --vision-version qwen3
-
-作者: Inference System
-日期: 2025-02-06
-"""
-
 import argparse
 import json
 import subprocess
@@ -39,7 +7,6 @@ from typing import Dict, List, Optional
 from datetime import datetime
 import re
 
-# Add project root to path
 project_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -51,7 +18,6 @@ logger = get_logger('inference.generate_instructions')
 
 
 def parse_args():
-    """Parse command line arguments"""
     parser = argparse.ArgumentParser(
         description='Automated instruction generation script',
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -133,19 +99,6 @@ Examples:
 
 
 def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
-    """
-    Scan input directory and categorize files by type
-
-    Args:
-        input_dir: Input directory path
-
-    Returns:
-        dict: Categorized file lists
-            - 'text': .txt files
-            - 'json': .json files (already recognized)
-            - 'image': image files (.jpg, .png, etc.)
-            - 'flowchart': FlowChart files (in flowchart/ subdirectory)
-    """
     categorized = {
         'text': [],
         'json': [],
@@ -153,27 +106,23 @@ def scan_input_directory(input_dir: Path) -> Dict[str, List[Path]]:
         'flowchart': []
     }
 
-    # Text files
     text_dir = input_dir / 'text'
     if text_dir.exists():
         categorized['text'] = list(text_dir.glob('*.txt'))
 
-    # JSON files (already recognized)
     for subdir in ['text', 'image', 'flowchart']:
         json_dir = input_dir / subdir
         if json_dir.exists():
             categorized['json'].extend(json_dir.glob('*.json'))
 
-    # Image files
     image_dir = input_dir / 'image'
     if image_dir.exists():
         image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp']
         for ext in image_extensions:
             categorized['image'].extend(image_dir.rglob(f'*{ext}'))
             categorized['image'].extend(image_dir.rglob(f'*{ext.upper()}'))
-        categorized['image'] = sorted(set(categorized['image']))  # Remove duplicates
+        categorized['image'] = sorted(set(categorized['image']))
 
-    # FlowChart files
     flowchart_dir = input_dir / 'flowchart'
     if flowchart_dir.exists():
         image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif']
@@ -190,26 +139,13 @@ def recognize_images(
         rec_type: str,
         vision_version: str
 ) -> Optional[Path]:
-    """
-    Recognize images by calling recognize_inputs.py as subprocess
-
-    Args:
-        image_files: List of image file paths
-        rec_type: Recognition type ('image' or 'flowchart')
-        vision_version: Vision model version
-
-    Returns:
-        Path: Path to recognition results JSON file, or None if failed
-    """
     if not image_files:
         return None
 
     logger.info(f"Recognizing {len(image_files)} {rec_type} files using {vision_version}...")
 
-    # Prepare recognition script path
     recognize_script = project_root / 'scripts' / 'inference' / 'recognize_inputs.py'
 
-    # Build command (unified environment, no env switching needed)
     cmd = [
         sys.executable,
         str(recognize_script),
@@ -221,7 +157,6 @@ def recognize_images(
     logger.info(f"Executing recognition command: {' '.join(cmd)}")
 
     try:
-        # Execute recognition script
         result = subprocess.run(
             cmd,
             input=json.dumps([str(p.resolve()) for p in image_files]),
@@ -231,7 +166,6 @@ def recognize_images(
             check=True
         )
 
-        # Parse output to get JSON file path
         output = result.stdout
         match = re.search(r'OUTPUT_FILE:(.+)', output)
         if match:
@@ -254,15 +188,6 @@ def recognize_images(
 
 
 def load_text_input(file_path: Path) -> Dict:
-    """
-    Load text input file
-
-    Args:
-        file_path: Path to text file
-
-    Returns:
-        dict: Formatted input data
-    """
     with open(file_path, 'r', encoding='utf-8') as f:
         content = f.read().strip()
 
@@ -282,19 +207,9 @@ def image_content(data):
 
 
 def load_json_input(file_path: Path) -> Dict:
-    """
-    Load JSON input file (recognized results)
-
-    Args:
-        file_path: Path to JSON file
-
-    Returns:
-        dict: Formatted input data
-    """
     with open(file_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
 
-    # Determine type based on file location or content
     parent_dir = file_path.parent.name
     payload = data.get("Description") or data.get("description") or data
     parsed = payload
@@ -306,7 +221,7 @@ def load_json_input(file_path: Path) -> Dict:
 
     def is_flowchart(obj):
         return isinstance(obj, dict) and (
-            "actors" in obj or "use_cases" in obj or {"nodes", "edges"} <= obj.keys()
+            {"nodes", "edges"} <= obj.keys()
         )
 
     if parent_dir == "image":
@@ -334,36 +249,23 @@ def load_json_input(file_path: Path) -> Dict:
 
 
 def load_recognition_results(json_file: Path, rec_type: str) -> List[Dict]:
-    """
-    Load recognition results and format as input data
-
-    Args:
-        json_file: Path to recognition results JSON
-        rec_type: Recognition type ('image' or 'flowchart')
-
-    Returns:
-        list: List of formatted input data
-    """
     with open(json_file, 'r', encoding='utf-8') as f:
         results = json.load(f)
 
-    # Handle single result vs list
     if isinstance(results, dict):
         results = [results]
 
     inputs = []
     for result in results:
-        # Check if recognition was successful
         if rec_type == 'image':
             success = result.get('recognition_status') == 'success'
-        else:  # flowchart
+        else:
             success = result.get('success', False)
 
         if not success:
             logger.warning(f"Skipping failed recognition: {result.get('file_name', 'unknown')}")
             continue
 
-        # Extract description (use 'Description' field per framework spec)
         description = result.get('Description', '') or result.get('description', '')
         if not description:
             logger.warning(f"No description found in: {result.get('file_name', 'unknown')}")
@@ -380,7 +282,6 @@ def load_recognition_results(json_file: Path, rec_type: str) -> List[Dict]:
 
 
 def main():
-    """Main function"""
     args = parse_args()
 
     logger.info("=" * 80)
@@ -392,7 +293,6 @@ def main():
         logger.info(f"Expert Variant: {args.expert_variant}")
     logger.info("=" * 80)
 
-    # Determine input directory
     path_cfg = get_path_config()
     if args.input_dir:
         input_dir = Path(args.input_dir)
@@ -410,7 +310,6 @@ def main():
         logger.info(f"Please place your input files in: {input_dir}")
         return
 
-    # Scan input directory
     logger.info("\nScanning input directory...")
     categorized_files = scan_input_directory(input_dir)
 
@@ -428,20 +327,16 @@ def main():
         logger.info("  - flowchart/: .jpg/.png files (FlowCharts)")
         return
 
-    # Prepare inputs
     all_inputs = []
 
-    # 1. Load text files
     for txt_file in categorized_files['text']:
         logger.info(f"Loading text file: {txt_file.name}")
         all_inputs.append(load_text_input(txt_file))
 
-    # 2. Load JSON files (already recognized)
     for json_file in categorized_files['json']:
         logger.info(f"Loading JSON file: {json_file.name}")
         all_inputs.append(load_json_input(json_file))
 
-    # 3. Recognize and load image files
     if categorized_files['image'] and not args.no_recognition:
         logger.info(f"\nRecognizing {len(categorized_files['image'])} image files...")
         json_file = recognize_images(
@@ -456,7 +351,6 @@ def main():
         else:
             logger.error("Image recognition failed")
 
-    # 4. Recognize and load FlowChart files
     if categorized_files['flowchart'] and not args.no_recognition:
         logger.info(f"\nRecognizing {len(categorized_files['flowchart'])} FlowChart files...")
         json_file = recognize_images(
@@ -477,7 +371,6 @@ def main():
 
     logger.info(f"\nTotal inputs to process: {len(all_inputs)}")
 
-    # Initialize instruction generator
     logger.info("\nInitializing instruction generator...")
     try:
         generator = InstructionGenerator(
@@ -491,7 +384,6 @@ def main():
         traceback.print_exc()
         return
 
-    # Generate instructions
     logger.info("\n" + "=" * 80)
     logger.info("Generating Instructions")
     logger.info("=" * 80)
@@ -511,7 +403,6 @@ def main():
                 expert_variant=args.expert_variant
             )
 
-            # Add source information
             result['source_file'] = input_data['source_file']
             result['source_type'] = input_data['source_type']
             result['input_type'] = input_data['type']
@@ -537,7 +428,6 @@ def main():
                 'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             })
 
-    # Save results
     logger.info("\n" + "=" * 80)
     logger.info("Saving Results")
     logger.info("=" * 80)
@@ -568,7 +458,7 @@ def main():
                 f.write(f"**Instruction**:\n\n{result['instruction']}\n\n")
                 f.write("---\n\n")
 
-    else:  # text
+    else:
         output_file = output_dir / f'instructions_{timestamp}.txt'
         with open(output_file, 'w', encoding='utf-8') as f:
             for idx, result in enumerate(results, 1):
@@ -580,12 +470,10 @@ def main():
                 f.write(f"Expert: {result['expert_used']}\n")
                 f.write(f"\n{result['instruction']}\n\n")
 
-    # Save detailed JSON anyway for reference
     json_file = output_dir / f'instructions_{timestamp}_detailed.json'
     with open(json_file, 'w', encoding='utf-8') as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
 
-    # Print summary
     logger.info(f"\nResults saved to:")
     logger.info(f"  - Main: {output_file}")
     logger.info(f"  - Detailed JSON: {json_file}")
@@ -598,7 +486,6 @@ def main():
     logger.info(f"Failed: {len(results) - success_count}")
     logger.info(f"Success Rate: {success_count / len(results) * 100:.1f}%" if results else "N/A")
 
-    # Expert usage statistics
     stats = generator.get_statistics()
     if stats.get('total_routings', 0) > 0:
         logger.info("\nExpert Usage:")

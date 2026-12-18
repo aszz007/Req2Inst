@@ -34,7 +34,6 @@ CSV_FILES = [
 
 BATCH_SIZE = 10
 
-# Exact prompt template used for reference instruction generation on Text requirements
 SYSTEM_PROMPT = """你是一个众包任务设计专家。请根据以下输入的需求文本,编写一个适合众包工人使用的英文任务指令。
 
 核心原则:

@@ -1,6 +1,4 @@
-﻿"""Train individual LoRA adapters and the budget-matched baseline."""
-
-import inspect
+﻿import inspect
 import random
 from bisect import bisect_left
 from collections import defaultdict
@@ -27,8 +25,6 @@ def matching_schedule(lengths, target_tokens, slots, width=128, seed=42):
         rng.shuffle(epoch)
         order.extend(epoch[: slots - len(order)])
     delta = target_tokens - sum(lengths[i] for i in order)
-    # Spread changes across the original shuffled sequence. Limit each
-    # replacement to a nearby length until a larger offset is necessary.
     positions = list(range(slots))
     rng.shuffle(positions)
     for max_edit in (32, 96, 256, 1024, support[-1]):
@@ -46,7 +42,6 @@ def matching_schedule(lengths, target_tokens, slots, width=128, seed=42):
                 order[index] = rng.choice(items[candidate])
                 delta -= candidate - length
     if delta:
-        # Try a two-example exchange for a residual that no single item can close.
         position_for = {lengths[order[i]]: i for i in positions}
         pool = set(support)
         for a, ia in position_for.items():
@@ -62,7 +57,7 @@ def matching_schedule(lengths, target_tokens, slots, width=128, seed=42):
     return order
 
 
-NAME = ("text", "image", "uml", "general", "single", "specific", "tagged", "matched")
+NAME = ("text", "image", "flowchart", "general", "single", "specific", "tagged", "matched")
 
 
 def train(base, work, arm, smoke=False, *, train_ids=None):
@@ -78,7 +73,7 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
     if receipt.exists():
         return
     set_seed(42)
-    rank = {"matched": 256, "uml": 96}.get(arm, 64)
+    rank = {"matched": 256, "flowchart": 96}.get(arm, 64)
     dest.mkdir(parents=True, exist_ok=True)
     unified = arm in ("single", "tagged")
     specific_expert = arm in NAME[:3]
@@ -110,7 +105,6 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
     class Ledger(TrainerCallback):
         def on_save(self, args, state, control, **kwargs):
             folder = Path(args.output_dir) / f"checkpoint-{state.global_step}"
-            # An interrupted checkpoint is ignored at resume until accounting is complete.
             atomic(folder / "Accounting.json", accounting(state))
 
         def on_step_end(self, args, state, control, **kwargs):
@@ -172,7 +166,7 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
     runner = FixedSplit(
-        "flowchart" if expert == "uml" else expert,
+        expert,
         "lora_moe" if arm in NAME[:4] else "lora_single",
         base_model_path=str(base),
         output_dir=str(dest),
@@ -186,7 +180,6 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
         raise RuntimeError(f"Setup failed for {arm}")
     model = runner.model
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    # Match steps and tokens. The evaluation ledger reports parameter counts separately.
     trainer = None
     argument_keys = inspect.signature(TrainingArguments).parameters
 
@@ -210,8 +203,6 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
             accumulation = kwargs["args"].gradient_accumulation_steps
             indices = matching_schedule(lengths, expected, target_steps * accumulation * kwargs["args"].per_device_train_batch_size)
             kwargs["train_dataset"] = Subset(original, indices)
-            # The fixed-budget run completes, while preserving the best
-            # validation checkpoint with the same metric used by the experts.
             kwargs["callbacks"] = kwargs["callbacks"][:1]
         for callback in kwargs["callbacks"]:
             if isinstance(callback, trainer_module.NaNAwareEarlyStoppingCallback):
@@ -221,7 +212,6 @@ def train(base, work, arm, smoke=False, *, train_ids=None):
         trainer = MeteredTrainer(**kwargs)
         return trainer
 
-    # Restrict the Trainer overrides to this single-process training call.
     original = trainer_module.Trainer, trainer_module.TrainingArguments
     try:
         trainer_module.Trainer, trainer_module.TrainingArguments = make_trainer, arguments

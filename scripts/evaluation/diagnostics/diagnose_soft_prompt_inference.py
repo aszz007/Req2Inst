@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""
-Quick diagnostic script for p_tuning / prompt_tuning inference precision issue.
-
-Runs 5 samples with FP16 inference, then scores the outputs
-to determine whether the checkpoint produces valid output in each mode.
-
-Usage:
-    python scripts/evaluation/diagnose_soft_prompt_inference.py \
-        --method p_tuning \
-        --expert-type general
-
-    python scripts/evaluation/diagnose_soft_prompt_inference.py \
-        --method prompt_tuning \
-        --expert-type text
-"""
 
 import sys
 import argparse
@@ -70,16 +55,6 @@ def _load_samples(expert_type, n):
 
 
 def _score_output(text):
-    """
-    Score a generated text for validity.
-    Returns a tuple (score 0-4, reasons list).
-
-    Scoring criteria (1 point each):
-      1. Non-empty output
-      2. Contains at least one English word (>= 3 chars)
-      3. Contains at least one of the three expected section headers
-      4. No multi-script garbage (Korean/Arabic/CJK mixed in unexpected positions)
-    """
     if not text or not text.strip():
         return 0, ['empty output']
 

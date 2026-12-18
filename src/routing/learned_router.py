@@ -1,5 +1,3 @@
-"""MLP expert routing from Qwen3 hidden states on grouped development data."""
-
 import logging
 from pathlib import Path
 from typing import Dict, List
@@ -8,7 +6,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# 专家索引映射
 EXPERT_TO_IDX: Dict[str, int] = {
     'text': 0,
     'image': 1,
@@ -20,8 +17,6 @@ ALL_EXPERTS: List[str] = ['text', 'image', 'flowchart', 'general']
 
 
 class RouterMLP:
-    """Map a normalized hidden state to four expert probabilities."""
-
     def __init__(
         self,
         input_dim: int = 4096,
@@ -45,29 +40,23 @@ class RouterMLP:
         class _MLP(nn.Module):
             def __init__(self):
                 super().__init__()
-                # Block1：高维压缩，提取粗粒度域特征
                 self.block1 = nn.Sequential(
                     nn.Linear(input_dim, hidden1),
                     nn.LayerNorm(hidden1),
                     nn.GELU(),
                     nn.Dropout(dropout1),
                 )
-                # Block2：特征精炼，学习类间细粒度边界
                 self.block2 = nn.Sequential(
                     nn.Linear(hidden1, hidden2),
                     nn.LayerNorm(hidden2),
                     nn.GELU(),
                     nn.Dropout(dropout2),
                 )
-                # Skip：残差跳跃投影，无 bias 避免额外偏置干扰 LayerNorm
-                # 梯度可绕过 Block2 直接回传，缓解 text-general 边界的梯度消失
                 self.skip = nn.Linear(hidden1, hidden2, bias=False)
-                # 分类头
                 self.head = nn.Linear(hidden2, num_classes)
 
             def forward(self, x):
                 h1 = self.block1(x)
-                # 残差融合：精炼特征 + 跳跃连接，共同送入分类头
                 h2 = self.block2(h1) + self.skip(h1)
                 return self.head(h2)
 
@@ -79,12 +68,7 @@ class RouterMLP:
             f"架构: {input_dim}→{hidden1}→(residual)→{hidden2}→{num_classes}"
         )
 
-    # ──────────────────────────────────────
-    # 权重管理
-    # ──────────────────────────────────────
-
     def save(self, path) -> None:
-        """保存模型权重（含架构元数据，供 load 时精确重建）"""
         import torch
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,15 +94,6 @@ class RouterMLP:
         return True
 
     def predict_proba(self, features: np.ndarray) -> np.ndarray:
-        """
-        返回各专家的路由概率分布
-
-        Args:
-            features: np.ndarray, shape (N, input_dim)，L2归一化后的hidden state
-
-        Returns:
-            probs: np.ndarray, shape (N, 4)，各专家概率（text/image/flowchart/general）
-        """
         import torch
         import torch.nn.functional as F
 

@@ -1,6 +1,4 @@
-﻿"""Immutable batch transactions. All state required to resume is in each commit."""
-
-import base64
+﻿import base64
 import gc
 from time import perf_counter
 
@@ -8,7 +6,7 @@ import torch
 
 from .data import EXPERTS, atomic, digest, read, signature
 
-SIZES = {"text": 16, "image": 16, "uml": 8, "general": 12}
+SIZES = {"text": 16, "image": 16, "flowchart": 8, "general": 12}
 
 
 def state():

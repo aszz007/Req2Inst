@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""
-Run All Experiments
-
-Orchestrate all 9 experiments sequentially via subprocess, using the same
-conda environment (instruction_generator).
-
-Usage:
-  python run_all_experiments.py
-  python run_all_experiments.py --experiments 1,2,3
-  python run_all_experiments.py --skip 4,5
-  python run_all_experiments.py --skip-failed
-  python run_all_experiments.py --from-cache
-  python run_all_experiments.py --test-mode
-"""
 
 import sys
 import argparse
@@ -42,7 +28,6 @@ EXP_SCRIPTS = {
     9:  'exp9_routing_strategy.py',
 }
 
-# exp9 需要附加 --all 参数
 EXP_EXTRA_ARGS = {
     9:  ['--all'],
 }
@@ -65,12 +50,6 @@ STATUS_SKIP = 'SKIPPED'
 
 
 def run_experiment(exp_num, args, skip_failed, previously_failed):
-    """
-    Run a single experiment script as a subprocess.
-
-    Returns:
-        (status, elapsed_seconds)
-    """
     if exp_num in previously_failed:
         logger.info(f'实验{exp_num}: 因前序实验失败，跳过')
         return STATUS_SKIP, 0.0
@@ -82,7 +61,6 @@ def run_experiment(exp_num, args, skip_failed, previously_failed):
 
     cmd = [sys.executable, str(script)]
 
-    # 附加各实验专属参数（如 --all）
     cmd.extend(EXP_EXTRA_ARGS.get(exp_num, []))
 
     source = script.read_text(encoding="utf-8")
@@ -122,7 +100,6 @@ def run_experiment(exp_num, args, skip_failed, previously_failed):
 
 
 def parse_int_list(s):
-    """Parse comma-separated integer list, e.g. '1,2,3' -> [1, 2, 3]."""
     if not s:
         return []
     parts = s.replace(' ', '').split(',')
@@ -170,7 +147,6 @@ Examples:
         parser.add_argument("--" + flag)
     args = parser.parse_args()
 
-    # Determine which experiments to run
     all_exp_nums = sorted(EXP_SCRIPTS.keys())
 
     if args.experiments:
@@ -209,7 +185,6 @@ Examples:
         if args.skip_failed:
             status, elapsed = run_experiment(exp_num, args, args.skip_failed, previously_failed)
         else:
-            # If not skip-failed, treat all selected experiments as fresh
             status, elapsed = run_experiment(exp_num, args, False, set())
 
         summary[exp_num] = {

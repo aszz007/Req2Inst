@@ -113,7 +113,6 @@ Image analysis structured data (JSON format):
 
 
 def clean_image_json(description: str) -> str:
-    """Retain only `description` and `details`, removing recognition metadata."""
     try:
         data = json.loads(description)
         filtered = {

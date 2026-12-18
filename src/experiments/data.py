@@ -1,6 +1,4 @@
-﻿"""Frozen Train / Val / Test contract."""
-
-import hashlib
+﻿import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,7 +6,7 @@ from tempfile import NamedTemporaryFile
 
 ROOT = Path(os.environ.get("REQ2INST_RUN", "outputs/experiments")).resolve()
 DATA = ROOT / "Data"
-EXPERTS = ("text", "image", "uml", "general")
+EXPERTS = ("text", "image", "flowchart", "general")
 PARTS = ("train", "val", "test")
 
 

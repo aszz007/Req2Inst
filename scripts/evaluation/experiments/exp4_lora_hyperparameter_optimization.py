@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Experiment 4. Select LoRA hyperparameters on validation data.
-"""
 
 import sys
 import traceback
@@ -30,9 +28,8 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp4' / 'validation'
 EXP_DIR = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp4_lora_hyperparameters' / 'validation'
 
-# Exactly these 10 configs: (rank, alpha, dropout)
 CONFIGS = [
-    (8,  16,  0.05),   # validation baseline
+    (8,  16,  0.05),
     (8,  16,  0.0),
     (8,  16,  0.1),
     (16, 32,  0.05),
@@ -54,7 +51,6 @@ def _get_ckpt_path(rank, alpha, dropout):
 
 
 def train_config(rank, alpha, dropout, args):
-    """如果检查点不存在则训练该LoRA配置。"""
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
 
     if (ckpt_path / 'adapter_model.safetensors').is_file() and not args.force_retrain:
@@ -79,7 +75,6 @@ def train_config(rank, alpha, dropout, args):
 
 
 def run_inference(rank, alpha, dropout, val_data, args):
-    """运行或从缓存加载某配置的推理结果。"""
     cfg_name = _config_name(rank, alpha, dropout)
     filename = f'{cfg_name}_smoke.json' if args.test_mode else f'{cfg_name}_predictions.json'
     rows = val_data[:10] if args.test_mode else val_data
@@ -135,7 +130,6 @@ def plot_rank_vs_rouge(config_results, exp_dir):
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
-    # Group by rank
     ranks = sorted(set(r for r, _, _ in CONFIGS))
     rank_rougeL = {r: [] for r in ranks}
     for (rank, alpha, dropout), m in config_results.items():
@@ -182,7 +176,6 @@ def plot_heatmap_dropout_alpha(config_results, exp_dir, fixed_rank=16):
 
     alphas = sorted(set(a for _, a, _ in CONFIGS if _ == 0.05 or True))
     dropouts = sorted(set(d for _, _, d in CONFIGS))
-    # Filter to rank=fixed_rank configs
     rank_configs = {(a, d): m for (r, a, d), m in config_results.items() if r == fixed_rank}
     if not rank_configs:
         return
@@ -216,7 +209,6 @@ def plot_heatmap_dropout_alpha(config_results, exp_dir, fixed_rank=16):
     logger.info(f'热图已保存: {path}')
 
 def plot_all_configs_bar(config_results, exp_dir):
-    """Horizontal bar chart of all 10 configs sorted by ROUGE-L."""
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -267,7 +259,6 @@ def plot_all_configs_bar(config_results, exp_dir):
     logger.info(f'图表已保存: {path}')
 
 def plot_dropout_effect(config_results, exp_dir):
-    """Line chart: ROUGE-L vs dropout for each rank that has multiple dropout settings."""
     from collections import defaultdict
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -310,7 +301,6 @@ def run(args):
     logger.info('实验4: LoRA超参数优化')
     logger.info('=' * 80)
 
-    # 加载文本测试数据
     logger.info('加载文本数据集...')
     all_data = TextDatasetLoader().load_csv_files()
     train_data, val_data, _ = split_dataset_for_expert(all_data, 'text')
@@ -437,7 +427,6 @@ def main():
 
 
 def _delete_caches_for_rerun(rerun_configs_str):
-    """Delete inference cache files for the specified config names so they are re-run."""
     import shutil
     names = [n.strip() for n in rerun_configs_str.split(',') if n.strip()]
     for name in names:

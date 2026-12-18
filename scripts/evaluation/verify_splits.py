@@ -46,7 +46,6 @@ def verify_all(datasets_dir: Path) -> dict:
     by_row = {r["row_id"]: r for r in split_rows}
     assert len(by_row) == 4972, "Duplicate row_id detected in splits.csv"
 
-    # 1. Exact per-domain and General partition counts
     domain_split = Counter((r["domain"], r["split"]) for r in split_rows)
     split_totals = Counter(r["split"] for r in split_rows)
     for dom in ("text", "image", "flowchart"):
@@ -57,7 +56,6 @@ def verify_all(datasets_dir: Path) -> dict:
         actual = split_totals[part]
         assert actual == expected, f"general/{part}: expected {expected}, got {actual}"
 
-    # 2. Verify zero cross-split overlap on source_id and group_id
     for field in ("source_id", "group_id"):
         memberships: dict[str, set[str]] = defaultdict(set)
         for r in split_rows:
@@ -65,7 +63,6 @@ def verify_all(datasets_dir: Path) -> dict:
         leaks = [k for k, v in memberships.items() if len(v) > 1]
         assert not leaks, f"Cross-split leakage on {field}: {leaks[:5]}"
 
-    # 3. Verify Text dataset (6 CSVs, 2,472 rows, 931 source_ids)
     text_rows = {}
     text_sources = set()
     with zipfile.ZipFile(datasets_dir / "text.zip") as zf:
@@ -83,7 +80,6 @@ def verify_all(datasets_dir: Path) -> dict:
     assert len(text_rows) == 2472, f"Expected 2472 text rows, got {len(text_rows)}"
     assert len(text_sources) == 931, f"Expected 931 text sources, got {len(text_sources)}"
 
-    # 4. Verify Image dataset (1,000 rows: 484 Design2Code + 16 captured webpages + 500 MS COCO)
     image_rows = {}
     with zipfile.ZipFile(datasets_dir / "image" / "image_dataset.zip") as zf:
         with zf.open("image_dataset.csv") as handle:
@@ -119,7 +115,6 @@ def verify_all(datasets_dir: Path) -> dict:
                     f"Webpage capture SHA-256 mismatch for {rec['filename']}"
                 )
 
-    # 5. Verify FlowChart dataset (1,500 rows, 10 topics x 75/60/15, canonical 5-field FlowChart JSON)
     fc_rows = {}
     expected_fc_keys = ("system_boundary", "actors", "nodes", "edges", "overall_description")
     with zipfile.ZipFile(datasets_dir / "flowcharts" / "flowchart_dataset.zip") as zf:
@@ -145,7 +140,6 @@ def verify_all(datasets_dir: Path) -> dict:
         expected_c = {"simple": 75, "medium": 60, "complex": 15}[comp]
         assert cnt == expected_c, f"{topic}/{comp}: expected {expected_c}, got {cnt}"
 
-    # Verify normalized input & topic-complexity isolation keys across splits
     isolation_memberships: dict[tuple[str, str], set[str]] = defaultdict(set)
     for rid, r in by_row.items():
         part = r["split"]
@@ -187,7 +181,6 @@ def verify_all(datasets_dir: Path) -> dict:
             key = _digest(_norm(source.decode("utf-8-sig")))
             isolation_memberships[("normalized-plantuml", key)].add(rec["split"])
 
-    # Also check image asset sha256 & flowchart puml/png sha256 isolation
     for rec in img_manifest:
         isolation_memberships[("image-asset-sha256", rec["sha256"])].add(rec["split"])
     for rec in fc_manifest:

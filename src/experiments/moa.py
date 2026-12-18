@@ -1,6 +1,4 @@
-﻿"""Adapted MoA with joint routing/LoRA training and fixed-expert Oracle outputs."""
-
-import random
+﻿import random
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
@@ -8,7 +6,7 @@ from time import perf_counter
 from .data import atomic, partition, read, references
 from .prompts import encode, prompt
 
-DOMAINS = ("text", "image", "uml")
+DOMAINS = ("text", "image", "flowchart")
 
 
 def make(base, work, *, training=False):

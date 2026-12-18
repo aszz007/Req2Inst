@@ -1,17 +1,3 @@
-"""Text requirement preprocessing, augmentation (Algorithm 1), and quality filtering.
-
-Implements the textual preprocessing pipeline described in Section 3.1.2 of the
-Req2Inst manuscript:
-  1. Standard TextRank sentence extraction using TF-IDF cosine similarity.
-  2. Dependency parsing to extract core functional elements (actions, subjects,
-     objects, and constraint modifiers).
-  3. Text Data Augmentation Strategy (Algorithm 1): uniform random assignment
-     of Random Synonym Replacement (RSR), machine-translation Back Translation
-     (BT), and Random Word Swap (RWS) with perturbation ratio r in (0, 1).
-  4. Manual three-criterion quality filtering rubric:
-     S_total = S_sem + S_ling + S_rel >= 5 (each criterion in {0, 1, 2}).
-"""
-
 from __future__ import annotations
 
 import csv
@@ -34,7 +20,6 @@ STOPWORDS = frozenset({
     "that", "the", "this", "to", "was", "were", "will", "with",
 })
 
-# Lightweight built-in synonym fallback used when NLTK WordNet corpora are not downloaded.
 FALLBACK_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "authenticate": ("verify", "validate"),
     "calculate": ("compute", "determine"),
@@ -78,7 +63,6 @@ FALLBACK_SYNONYMS: Dict[str, Tuple[str, ...]] = {
 
 
 def split_sentences(text: str) -> List[str]:
-    """Split a requirement text into non-empty sentences."""
     cleaned = " ".join((text or "").split())
     if not cleaned:
         return []
@@ -87,8 +71,6 @@ def split_sentences(text: str) -> List[str]:
 
 
 class TextRankExtractor:
-    """Standard TextRank sentence extractor based on TF-IDF cosine similarity."""
-
     def __init__(self, damping: float = 0.85, max_iter: int = 100, tol: float = 1e-6):
         self.damping = damping
         self.max_iter = max_iter
@@ -129,7 +111,6 @@ class TextRankExtractor:
         return np.clip(sim, 0.0, None)
 
     def score_sentences(self, sentences: Sequence[str]) -> List[float]:
-        """Compute TextRank importance scores for each sentence."""
         n = len(sentences)
         if n == 0:
             return []
@@ -139,7 +120,6 @@ class TextRankExtractor:
         tfidf = self._tfidf_matrix(sentences)
         sim = self._cosine_similarity_matrix(tfidf)
         row_sums = sim.sum(axis=1, keepdims=True)
-        # Transition matrix P[j, i] = sim[j, i] / sum_k sim[j, k]
         transition = np.divide(
             sim,
             row_sums,
@@ -157,7 +137,6 @@ class TextRankExtractor:
         return [float(x) for x in scores]
 
     def extract(self, text: str, top_k: int = 3) -> str:
-        """Select top-k TextRank sentences while preserving original order."""
         sentences = split_sentences(text)
         if len(sentences) <= max(1, top_k):
             return " ".join(sentences)
@@ -168,12 +147,6 @@ class TextRankExtractor:
 
 
 class DependencyParser:
-    """Syntactic dependency parser extracting core functional elements.
-
-    Uses spaCy (`en_core_web_sm`) when installed and falls back cleanly to a
-    deterministic clause/predicate extractor in lightweight offline environments.
-    """
-
     def __init__(self, spacy_model: str = "en_core_web_sm"):
         self.spacy_model = spacy_model
         self._nlp = None
@@ -187,7 +160,6 @@ class DependencyParser:
             self._nlp = None
 
     def parse(self, text: str) -> Dict[str, object]:
-        """Extract syntactic relations and core functional elements from text."""
         cleaned = " ".join((text or "").split())
         if not cleaned:
             return {"backend": self.backend, "text": "", "relations": [], "core_elements": []}
@@ -216,7 +188,6 @@ class DependencyParser:
                 "core_elements": core,
             }
 
-        # Deterministic offline fallback when spaCy is unavailable
         sentences = split_sentences(cleaned)
         relations = []
         core = []
@@ -239,7 +210,6 @@ class DependencyParser:
 
 
 def _wordnet_synonyms(word: str) -> List[str]:
-    """Return candidate English synonyms for `word` via NLTK WordNet or fallback."""
     low = word.lower()
     candidates: List[str] = []
     try:
@@ -254,12 +224,10 @@ def _wordnet_synonyms(word: str) -> List[str]:
         pass
     if not candidates and low in FALLBACK_SYNONYMS:
         candidates.extend(FALLBACK_SYNONYMS[low])
-    # Deduplicate preserving order
     return list(dict.fromkeys(candidates))
 
 
 def random_synonym_replacement(text: str, ratio: float = 0.15, rng: Optional[random.Random] = None) -> str:
-    """RSR: replace a ratio of content words with synonyms."""
     rng = rng or random.Random(42)
     words = text.split()
     if len(words) < 2:
@@ -284,7 +252,6 @@ def random_synonym_replacement(text: str, ratio: float = 0.15, rng: Optional[ran
 
 
 def random_word_swap(text: str, ratio: float = 0.15, rng: Optional[random.Random] = None) -> str:
-    """RWS: inject controlled noise via random adjacent/pair word swaps."""
     rng = rng or random.Random(42)
     words = text.split()
     if len(words) < 2:
@@ -298,12 +265,6 @@ def random_word_swap(text: str, ratio: float = 0.15, rng: Optional[random.Random
 
 
 class BackTranslator:
-    """Machine-translation-based Back Translation (BT) helper.
-
-    Supports either a user-provided translator callable `fn(text) -> str` or
-    local Hugging Face MarianMT pivot models (`en -> pivot -> en`).
-    """
-
     def __init__(
         self,
         translator_fn: Optional[Callable[[str], str]] = None,
@@ -334,8 +295,6 @@ class BackTranslator:
 
 
 class TextDataAugmenter:
-    """Implements Algorithm 1 (Text Data Augmentation Strategy) from Section 3.1.2."""
-
     METHODS: Tuple[str, ...] = ("RSR", "BT", "RWS")
 
     def __init__(
@@ -374,7 +333,6 @@ class TextDataAugmenter:
         source_id_field: str = "source_id",
         methods: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, str]]:
-        """Execute Algorithm 1 over `records` until reaching `target_size`."""
         rng = random.Random(self.seed)
         active_methods = tuple(methods) if methods is not None else self.METHODS
         for m in active_methods:
@@ -413,8 +371,6 @@ class TextDataAugmenter:
 
 @dataclass
 class QualityRubricRecord:
-    """Manual quality evaluation record for an augmented requirement (Section 3.1.2)."""
-
     source_id: str
     original_text: str
     augmented_text: str
@@ -438,8 +394,6 @@ class QualityRubricRecord:
 
 
 class AugmentationQualityFilter:
-    """Three-perspective quality control filter (S_total = S_sem + S_ling + S_rel >= 5)."""
-
     DEFAULT_THRESHOLD: int = 5
 
     @classmethod
@@ -452,7 +406,6 @@ class AugmentationQualityFilter:
 
     @classmethod
     def export_review_sheet(cls, augmented_rows: Iterable[Dict[str, str]], output_csv: Path) -> int:
-        """Export augmented candidates into a manual-review CSV rubric sheet."""
         output_csv.parent.mkdir(parents=True, exist_ok=True)
         fieldnames = [
             "source_id",
@@ -490,7 +443,6 @@ class AugmentationQualityFilter:
         reviewed_rows: Sequence[Dict[str, object]],
         threshold: int = DEFAULT_THRESHOLD,
     ) -> Tuple[List[Dict[str, object]], List[Dict[str, object]]]:
-        """Partition manually scored augmented rows into retained (S_total >= 5) and discarded."""
         retained: List[Dict[str, object]] = []
         discarded: List[Dict[str, object]] = []
         for row in reviewed_rows:
@@ -514,7 +466,6 @@ def preprocess_requirement_text(
     extractor: Optional[TextRankExtractor] = None,
     parser: Optional[DependencyParser] = None,
 ) -> Dict[str, object]:
-    """Run Section 3.1.2 text preprocessing: TextRank extraction -> dependency parsing."""
     ext = extractor or TextRankExtractor()
     dep = parser or DependencyParser()
     condensed = ext.extract(text, top_k=top_k_sentences)

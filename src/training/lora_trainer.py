@@ -1,16 +1,3 @@
-"""
-LoRA训练器 - LoRA-MoE方法的训练实现
-
-功能：
-  - 支持四种专家类型（text, image, flowchart, general）
-  - BF16 训练
-  - LoRA微调配置
-  - 自动选择target_modules
-
-作者：Training System
-日期：2025-02-15
-"""
-
 import torch
 from pathlib import Path
 from typing import List, Optional
@@ -28,16 +15,6 @@ logger = get_logger('training.lora_trainer')
 
 
 class LoRATrainer(BaseTrainer):
-    """
-    LoRA训练器 - 实现LoRA-MoE方法
-
-    继承BaseTrainer，添加LoRA特有的：
-    - BF16 配置
-    - LoRA参数配置（默认使用exp4搜索得到的最优值：rank=64, alpha=128）
-    - target_modules自动选择
-    - LoRA权重保存
-    """
-
     def __init__(self,
                  expert_type: str,
                  method_name: str = 'lora_moe',
@@ -53,10 +30,6 @@ class LoRATrainer(BaseTrainer):
                  lora_preset: Optional[str] = None,
                  effective_batch_size: Optional[int] = None,
                  use_domain_templates: bool = False):
-        """
-        初始化LoRA训练器（默认参数读取自 config/settings.py，严格对齐论文 Table 1：
-        r=64, alpha=128（FlowChart r=96, alpha=192）, dropout=0.05, 全线性层, 有效 batch=16, BF16+TF32, max_epochs=10）。
-        """
         super().__init__(
             expert_type=expert_type,
             method_name=method_name,
@@ -70,7 +43,6 @@ class LoRATrainer(BaseTrainer):
         self.use_4bit = use_4bit
         self.lora_cfg = get_lora_config(lora_preset or ('flowchart' if expert_type == 'flowchart' else 'conservative'))
 
-        # LoRA超参数：优先使用显式参数，否则从 LoRAConfig 真实透传
         self.lora_rank = int(lora_rank) if lora_rank is not None else self.lora_cfg.rank
         self.lora_alpha = int(lora_alpha) if lora_alpha is not None else self.lora_cfg.alpha
         self.lora_dropout = float(lora_dropout) if lora_dropout is not None else self.lora_cfg.dropout
@@ -92,10 +64,6 @@ class LoRATrainer(BaseTrainer):
         self._print_training_config()
 
     def _get_batch_config(self):
-        """
-        返回 (micro_batch_size, gradient_accumulation_steps)，严格保证乘积等于
-        TrainingConfig 的有效 batch size（论文 Table 1 默认有效 batch=16）。
-        """
         eff = max(1, int(self.effective_batch_size))
         if self.expert_type in ['flowchart', 'general']:
             micro = 1
@@ -107,21 +75,13 @@ class LoRATrainer(BaseTrainer):
         return micro, grad_accum
 
     def _get_target_modules(self) -> list:
-        """返回生效的 LoRA target_modules（直接透传自 LoRAConfig 或构造函数覆写）。"""
         return list(self.target_modules)
 
     def setup_model(self) -> bool:
-        """
-        设置模型和LoRA配置
-
-        Returns:
-            bool: 是否成功
-        """
         try:
             if not self._load_base_model(self.use_4bit):
                 return False
 
-            # 配置LoRA
             logger.info("配置LoRA...")
             lora_config = LoraConfig(
                 task_type=TaskType.CAUSAL_LM,

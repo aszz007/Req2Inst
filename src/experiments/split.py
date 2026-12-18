@@ -1,6 +1,4 @@
-﻿"""Build source components, assign exact per-domain counts and verify global separation."""
-
-from typing import Dict, List, Sequence, Tuple
+﻿from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 import csv
@@ -16,7 +14,7 @@ from pathlib import Path
 from .data import DATA, EXPERTS, PARTS, ROOT, atomic, digest, read, signature
 from .prompts import TEMPLATES, GeneralInstructionTemplate
 
-TARGET = {"text": (1978, 247, 247), "image": (800, 100, 100), "uml": (1200, 150, 150)}
+TARGET = {"text": (1978, 247, 247), "image": (800, 100, 100), "flowchart": (1200, 150, 150)}
 
 
 def normalized(value):
@@ -57,10 +55,10 @@ def prepare_keys(row, assets_root):
         keys.add(("asset", actual))
         if actual != row["asset_sha256"]:
             raise ValueError(f"Asset drift {path}")
-        if domain == "uml":
+        if domain == "flowchart":
             family = re.fullmatch(r"(.+)_([a-z]+)_\d+", old_id.split(":", 1)[1])
             if not family or not row["diagram_source"]:
-                raise ValueError(f"Missing UML provenance {old_id}")
+                raise ValueError(f"Missing FlowChart provenance {old_id}")
             keys.add(("topic-complexity", ":".join(family.groups())))
             keys.add(("normalized-plantuml", digest(normalized(row["diagram_source"]))))
     raw = row["input"]
@@ -69,7 +67,7 @@ def prepare_keys(row, assets_root):
     row.setdefault("input_sha256", digest(raw))
     specific = TEMPLATES[domain].build_prompt(raw)
     general = GeneralInstructionTemplate.build_prompt(
-        json.loads(raw) if domain == "uml" else raw, force_type="flowchart" if domain == "uml" else domain
+        json.loads(raw) if domain == "flowchart" else raw, force_type=domain
     )
     row.setdefault("prompt_sha256", digest(specific))
     keys.update({("actual-rendered-prompt", digest(normalized(p))) for p in (specific, general)})
@@ -135,7 +133,6 @@ def require_current(datasets_dir, assets_root):
 
 
 def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
-    """Populate work/Data from the tracked datasets/ archives and exact datasets/splits.csv."""
     datasets_dir = Path(datasets_dir)
     if (DATA / "SplitAudit.json").exists():
         require_current(datasets_dir, assets_root)
@@ -151,7 +148,6 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
 
     records: list[dict] = []
 
-    # 1. Text
     with zipfile.ZipFile(datasets_dir / "text.zip") as zf:
         for name in sorted(zf.namelist()):
             if not name.endswith(".csv"):
@@ -173,7 +169,6 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
                         }
                     )
 
-    # 2. Image
     with zipfile.ZipFile(datasets_dir / "image" / "image_dataset.zip") as zf:
         with io.TextIOWrapper(zf.open("image_dataset.csv"), encoding="utf-8-sig", newline="") as f:
             for r in csv.DictReader(f):
@@ -191,7 +186,6 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
                     }
                 )
 
-    # 3. FlowChart (mapped to internal expert key 'uml' for checkpoint/cache parity)
     with zipfile.ZipFile(datasets_dir / "flowcharts" / "flowchart_dataset.zip") as zf:
         with io.TextIOWrapper(zf.open("flowchart_dataset.csv"), encoding="utf-8-sig", newline="") as f:
             for r in csv.DictReader(f):
@@ -199,8 +193,8 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
                 meta = splits_by_row[f"flowchart:{stem}"]
                 records.append(
                     {
-                        "row_id": f"uml:{stem}",
-                        "domain": "uml",
+                        "row_id": f"flowchart:{stem}",
+                        "domain": "flowchart",
                         "split": meta["split"],
                         "source_id": meta["source_id"],
                         "group_id": meta["group_id"],
@@ -217,7 +211,7 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
         raw = rec["input"]
         if rec["domain"] != "text":
             canonical = json.loads(raw)
-            if rec["domain"] == "uml" and isinstance(canonical, dict) and isinstance(canonical.get("actors"), list):
+            if rec["domain"] == "flowchart" and isinstance(canonical, dict) and isinstance(canonical.get("actors"), list):
                 canonical["actors"] = [
                     {k: v for k, v in a.items() if k != "position"} if isinstance(a, dict) else a
                     for a in canonical["actors"]
@@ -253,7 +247,7 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
     for folder, key in (("image", "sha256"), ("flowcharts", "png_sha256")):
         with (datasets_dir / folder / "manifest.csv").open(encoding="utf-8-sig") as stream:
             for item in csv.DictReader(stream):
-                expected[item["row_id"].replace("flowchart:", "uml:", 1)] = item[key]
+                expected[item["row_id"]] = item[key]
 
     def stage(path, row):
         h = signature(path)
@@ -265,7 +259,6 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
             shutil.copyfile(path, dest)
         visual_rows.append({"row_id": row["row_id"], "domain": row["domain"], "sha256": h})
 
-    # Stage available Test assets for the direct visual baseline.
     visual_rows = []
     if assets_root is not None:
         assets_root = Path(assets_root)
@@ -293,7 +286,7 @@ def prepare_from_datasets(datasets_dir: Path, assets_root: Path | None = None):
                 cand = next((p for p in candidates if p.is_file()), None)
                 if cand is not None:
                     stage(cand, rec)
-            elif rec["domain"] == "uml":
+            elif rec["domain"] == "flowchart":
                 stem = rec["row_id"].split(":", 1)[1]
                 matches = list(fc_dir.glob(f"**/{stem}.png")) if fc_dir.is_dir() else []
                 if matches:
@@ -313,15 +306,6 @@ def split_router_groups(
     val_ratio: float = 0.2,
     seed: int = 42,
 ) -> Tuple[List[Dict], List[Dict]]:
-    """
-    Split non-test records into group-isolated router train / early-stop validation partitions.
-
-    Guards enforced:
-      1. Rejects any record with `split == 'test'` (strict router/test isolation).
-      2. Deduplicates records by canonical `row_id` (prevents General + specialized duplicates
-         from entering different partitions).
-      3. Keeps every `group_id` and `source_id` completely intact within a single partition.
-    """
     if not records:
         raise ValueError("Cannot split empty router records")
     if not 0.0 < val_ratio < 1.0:
@@ -348,7 +332,6 @@ def split_router_groups(
             continue
         deduped[row_id] = dict(rec)
 
-    # Merge components sharing either group_id or source_id via Union-Find
     ordered = [deduped[rid] for rid in sorted(deduped)]
     parent = list(range(len(ordered)))
 
@@ -387,7 +370,6 @@ def split_router_groups(
         else:
             train_rows.extend(comp)
     if not train_rows:
-        # Ensure both partitions remain non-empty
         last_comp = components[order[-1]]
         val_ids = {r['row_id'] for r in last_comp}
         train_rows = [r for r in val_rows if r['row_id'] in val_ids]
@@ -396,7 +378,6 @@ def split_router_groups(
     train_rows.sort(key=lambda r: r['row_id'])
     val_rows.sort(key=lambda r: r['row_id'])
 
-    # Final isolation invariant check
     for key in ('row_id', 'source_id', 'group_id'):
         tr_set = {r[key] for r in train_rows}
         va_set = {r[key] for r in val_rows}

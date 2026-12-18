@@ -1,11 +1,3 @@
-"""
-图像转JSON离线预处理接口（论文 Section 3.1.2 / Section 4.2 / Table 1）。
-
-按论文设计支持两类互补图像源及对应视觉模型：
-  - MS COCO 开放域图像（`source_type='coco'`）：默认使用 BLIP-2 提取视觉实体与属性，亦可选用 Qwen3-VL-8B；
-  - UI 设计截图（Design2Code 网页截图，`source_type='ui_screenshot'`）：使用 Qwen3-VL-8B 提取页面模块结构与核心 UI 组件。
-"""
-
 from pathlib import Path
 from typing import Dict, Optional
 import time
@@ -15,13 +7,11 @@ from src.utils.logger import get_logger
 
 logger = get_logger('preprocessing.image_to_json')
 
-# 全局模型实例缓存（按后端分离，避免重复加载）
 _vision_model = None
 _blip2_model = None
 
 
 def get_vision_model() -> VisionModel:
-    """获取 Qwen3-VL-8B 视觉模型单例（用于 UI 设计截图与结构化图像 JSON 识别）。"""
     global _vision_model
     if _vision_model is None:
         logger.info("初始化视觉模型（Qwen3-VL-8B-Instruct）...")
@@ -30,7 +20,6 @@ def get_vision_model() -> VisionModel:
 
 
 def get_blip2_model() -> Blip2VisionModel:
-    """获取 BLIP-2 视觉模型单例（论文 Section 3.1.2 / 4.2：用于 MS COCO 图像离线实体提取）。"""
     global _blip2_model
     if _blip2_model is None:
         logger.info("初始化视觉模型（BLIP-2 for MS COCO open-domain images）...")
@@ -45,19 +34,6 @@ def convert_image_to_json(
     source_type: str = 'coco',
     vision_backend: Optional[str] = None,
 ) -> Dict:
-    """
-    将单张图像转换为结构化 JSON 描述。
-
-    Args:
-        image_path: 图像路径
-        save_path: 保存路径（可选，如果提供则保存 JSON 文件）
-        return_processing_time: 是否返回处理时间
-        source_type: 'coco'（MS COCO 开放域图像）或 'ui_screenshot'（Design2Code UI 设计截图）
-        vision_backend: 'blip2' 或 'qwen3_vl'（None 时按论文配置自动选择：coco -> blip2, ui_screenshot -> qwen3_vl）
-
-    Returns:
-        dict: 包含 description, details, confidence 等字段的 JSON
-    """
     source = str(source_type).lower()
     backend = (
         str(vision_backend).lower()
@@ -107,16 +83,6 @@ def batch_convert_images(
     source_type: str = 'coco',
     vision_backend: Optional[str] = None,
 ) -> Dict:
-    """
-    批量转换图像为结构化 JSON 描述。
-
-    Args:
-        image_paths: 图像路径列表
-        output_dir: 输出目录（可选）
-        progress_callback: 进度回调函数 callback(current, total, result)
-        source_type: 'coco' 或 'ui_screenshot'
-        vision_backend: 'blip2' 或 'qwen3_vl'（None 时按论文配置自动选择）
-    """
     results = []
     success = 0
     failed = 0

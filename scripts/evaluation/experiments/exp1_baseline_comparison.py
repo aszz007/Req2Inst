@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""
-Experiment 1 (RQ1 / Table 2): Baseline Comparison
-
-Compare retrieval/rule-based baselines and zero-shot LLMs against Multi-Expert LoRA
-on the official Text test split (`datasets/splits.csv`).
-
-Methods evaluated (Table 2):
-  - Local baselines: BM25, LSA, Template Filling, Zero-Shot (Qwen3-8B), Multi-Expert LoRA
-  - Optional API zero-shot baselines (`--include-api-baselines`, requires `OPENAI_API_KEY`):
-    Zero-Shot (Gemini-3.0), Zero-Shot (GPT-5.3), Zero-Shot (DeepSeek-V3), Zero-Shot (Claude-4.5-sonnet)
-
-Output: outputs/evaluations/experiments/exp1_baseline_comparison/
-"""
 
 import sys
 import json
@@ -60,7 +47,6 @@ def _make_samples(inputs, predictions, references):
 
 
 def _is_full_run_cache(cache_dir, filename):
-    """Return True if a non-test-mode cache file exists for this combination."""
     import json as _json
     filepath = Path(cache_dir) / filename
     if not filepath.exists():
@@ -236,7 +222,6 @@ def run(args):
     logger.info('实验1: 基线方法对比')
     logger.info('=' * 80)
 
-    # 加载数据（严格使用官方固定划分表 datasets/splits.csv，确保 BM25/LSA 仅在训练集建索引且零泄露）
     logger.info('加载文本数据集...')
     loader = TextDatasetLoader()
     all_data = loader.load_csv_files()
@@ -343,17 +328,14 @@ def run(args):
             logger.error(f'{method} 执行失败: {e}')
             logger.error(traceback.format_exc())
 
-    # 保存结果
     EXP_DIR.mkdir(parents=True, exist_ok=True)
     save_experiment_results(results, EXP_DIR, 'results.json')
 
-    # 绘图
     try:
         plot_comparison(metrics_by_method, EXP_DIR, test_mode=args.test_mode)
     except Exception as e:
         logger.warning(f'绘图失败: {e}')
 
-    # 汇总表
     logger.info('\n' + '=' * 80)
     logger.info('结果汇总')
     logger.info('=' * 80)

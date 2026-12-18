@@ -1,4 +1,3 @@
-"""CPU-only parser tests. Run with python tests/test_flowchart_json_schema.py -v."""
 import csv
 import io
 import json
@@ -23,7 +22,6 @@ def load(name, path):
     return module
 
 
-# Load the actual source modules, bypassing the model package's eager GPU imports.
 template = load("template", "models/prompt_templates/flowchart_template.py")
 Template = template.FlowChartInstructionTemplate
 deps = {name: Mock() for name in (
@@ -39,7 +37,6 @@ model = vision.VisionModel.__new__(vision.VisionModel)
 
 
 def compact(source):
-    """Interpret only the serial PlantUML subset. No sidecar or reference data."""
     actors, nodes, edges, stack = [], [], [], []
     pending = []
     title = ""
@@ -64,7 +61,7 @@ def compact(source):
                 actors.append(dict(name=lane, role_status="active"))
         elif line.startswith("#"):
             actors[-1]["role_status"] = {"Co-actor only": "co_actor_only",
-                                          "No linked use case": "unlinked"}[line.split(":")[1][:-1]]
+                                          "No linked action": "unlinked"}[line.split(":")[1][:-1]]
         elif line == "start":
             emit("start", "Start")
         elif line == "stop":
@@ -152,7 +149,7 @@ class SchemaTests(unittest.TestCase):
 
     def test_lanes(self):
         raw = sample(":Order;".replace(";", r"\n(co-actors: Agent);") +
-                     "\n|Agent|\n#E8EFF7:Co-actor only;\n|Admin|\n#E8EFF7:No linked use case;")
+                     "\n|Agent|\n#E8EFF7:Co-actor only;\n|Admin|\n#E8EFF7:No linked action;")
         data = self.parse(raw)
         self.assertEqual([a["role_status"] for a in data["actors"]], ["active", "co_actor_only", "unlinked"])
         self.assertEqual(data["nodes"][1]["label"], "Order")

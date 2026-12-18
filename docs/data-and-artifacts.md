@@ -12,12 +12,12 @@ Run `python scripts/evaluation/verify_splits.py` to verify isolation. See the [F
 
 ## Release downloads
 
-[Req2Inst v1.0.0](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0) contains 784 files in 13 independent ZIPs. Allow about 22.8 GB to keep both the downloads (10.65 GB) and extracted files (12.06 GB). Choose only the archives you need. The [manifest](../artifacts/manifest.json) lists exact byte counts, SHA-256 digests, download URLs and the tagged source commit.
+[Req2Inst v1.0.0](https://github.com/aszz007/Req2Inst/releases/tag/v1.0.0) contains 783 files in 13 independent ZIPs. Allow about 22.8 GB to keep both the downloads (10.65 GB) and extracted files (12.05 GB). Choose only the archives you need. The [manifest](../artifacts/manifest.json) lists exact byte counts, SHA-256 digests, download URLs and the tagged source commit.
 
 | Download | MB | Files | Extracted directory | Contents |
 | --- | ---: | ---: | --- | --- |
-| [eval-caches-all.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/eval-caches-all.zip) | 19.5 | 112 | `03_eval_caches/` | Split inputs, references, metrics, routing and resource records |
-| [predictions-all.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/predictions-all.zip) | 5.9 | 64 | `02_predictions/` | Per-sample outputs and routing records |
+| [eval-caches-all.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/eval-caches-all.zip) | 19.5 | 111 | `03_eval_caches/` | Split inputs, references, metrics, routing and resource records |
+| [predictions-all.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/predictions-all.zip) | 5.8 | 64 | `02_predictions/` | Per-sample outputs and routing records |
 | [weights-adapted-moa.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-adapted-moa.zip) | 684.7 | 2 | `01_weights/03_adapted_moa/` | Adapted MoA checkpoint and training record |
 | [weights-exp4-text-hyperparams.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp4-text-hyperparams.zip) | 871.5 | 120 | `01_weights/05_exp4_text_hyperparams/` | 10 Text configurations |
 | [weights-exp5-data-scaling-full-ft-part1.zip](https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/weights-exp5-data-scaling-full-ft-part1.zip) | 1,301.8 | 24 | `01_weights/06_exp5_data_scaling/full_finetuning/` | 10% and 25% subsets |

@@ -1,23 +1,3 @@
-"""
-Prompt Tuning FlowChart专家训练脚本
-
-功能：使用Prompt Tuning方法训练FlowChart Expert，将FlowChart描述转换为业务逻辑实现指令
-环境：instruction_generator（transformers==4.57.0）
-基础模型：Qwen3-8B（默认）
-方法：Prompt Tuning（soft prompts / virtual tokens）
-数据集：flowchart_dataset.csv（1500条数据）
-输出：checkpoints/prompt_tuning/flowchart_expert/
-
-对比实验说明：
-  Prompt Tuning vs LoRA：验证不同参数高效微调方法的效果
-
-使用方法：
-  python scripts/run_with_env.py --env text --script scripts/training/prompt_tuning/train_flowchart_expert.py
-
-作者：Training System
-日期：2025-02-15
-"""
-
 import sys
 import argparse
 from pathlib import Path
@@ -122,8 +102,6 @@ def main():
         logger.error(traceback.format_exc())
         return 1
 
-    # setup_model()必须在prepare_data()之前调用
-    # InstructionDataset初始化时需要tokenizer已完成加载
     logger.info("设置模型和Prompt Tuning配置...")
     if not trainer.setup_model():
         logger.error("模型设置失败")

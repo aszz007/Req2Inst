@@ -1,21 +1,3 @@
-"""
-FlowChart专家 - 将FlowChart JSON转换为业务逻辑实现指令
-功能:
-  - 处理FlowChart JSON数据
-  - 生成三段式业务逻辑实现众包指令
-
-环境要求: instruction_generator
-模型: Qwen3-8B（默认）
-训练数据: dataset/flowchart/flowchart_dataset.csv
-
-说明:
-  - 基于Qwen3-8B训练
-  - 使用Qwen3-VL识别的FlowChart数据集
-
-作者: Expert System
-日期: 2025-02-13
-"""
-
 import json
 from pathlib import Path
 from typing import Optional, Union
@@ -32,21 +14,6 @@ logger = get_logger('experts.flowchart')
 
 
 def _build_prompt_for_domain(input_data):
-    """
-    根据输入数据的实际领域类型构建对应的prompt（跨域评估场景使用）。
-
-    检测规则（按优先级）：
-      - json解析失败的字符串 → text → TextInstructionTemplate
-      - JSON含 nodes + edges（FlowChart）→ flowchart → FlowChartInstructionTemplate
-      - JSON含 description + details(objects/scene/page_modules/ui_components) → image → ImageInstructionTemplate
-      - 其他JSON → text → TextInstructionTemplate
-
-    正常领域推理场景（flowchart专家收到FlowChart JSON）同样会路由到FlowChartInstructionTemplate，
-    与原有逻辑行为一致。
-
-    Returns:
-        tuple(str, str): (构建的prompt, 检测到的领域类型 'text'/'image'/'flowchart')
-    """
     if isinstance(input_data, dict):
         data = input_data
         text_fallback = str(input_data)
@@ -60,7 +27,7 @@ def _build_prompt_for_domain(input_data):
         return TextInstructionTemplate.build_prompt(str(input_data)), 'text'
 
     if isinstance(data, dict):
-        if ('actors' in data and 'use_cases' in data) or ('nodes' in data and 'edges' in data):
+        if 'nodes' in data and 'edges' in data:
             return FlowChartInstructionTemplate.build_prompt(input_data), 'flowchart'
         details = data.get('details', {})
         if 'description' in data and isinstance(details, dict) and (
@@ -72,24 +39,13 @@ def _build_prompt_for_domain(input_data):
 
 
 class FlowChartExpert(BaseExpert):
-    """FlowChart专家 - FlowChart JSON转业务逻辑实现指令"""
-
     def __init__(self,
                  lora_path: Optional[str] = None,
                  use_4bit: bool = False):
-        """
-        初始化FlowChart专家
-
-        Args:
-            lora_path: LoRA权重路径(None则使用默认配置)
-            use_4bit: 兼容参数，必须为 False
-        """
         path_cfg = get_path_config()
 
-        # FlowChart专家固定名称
         expert_name = 'flowchart_expert'
 
-        # 如果没有提供lora_path,使用配置中的路径
         if lora_path is None:
             lora_weight_path = path_cfg.EXPERT_LORA_PATHS.get(expert_name)
             if lora_weight_path is None:
@@ -117,18 +73,6 @@ class FlowChartExpert(BaseExpert):
         logger.info("FlowChart专家初始化完成")
 
     def generate_instruction(self, input_data: Union[str, dict], sample_index: int = None) -> str:
-        """
-        生成FlowChart业务逻辑实现指令
-
-        Args:
-            input_data: FlowChart数据,支持:
-                - dict: 包含system_boundary, actors, nodes, edges, overall_description字段的字典
-                - str: JSON字符串
-            sample_index: 样本索引（用于控制日志输出）
-
-        Returns:
-            str: 生成的三段式业务逻辑实现指令
-        """
         if not self.is_model_loaded:
             logger.warning("模型未加载,尝试加载模型...")
             if not self.load_model():
@@ -136,7 +80,6 @@ class FlowChartExpert(BaseExpert):
                 return ""
 
         try:
-            # 只在前3个样本输出调试信息
             show_debug = sample_index is None or sample_index < 3
 
             if show_debug:
@@ -161,7 +104,6 @@ class FlowChartExpert(BaseExpert):
                     logger.info(f"未知数据类型: {input_data}")
                 logger.info("=" * 80)
 
-            # 构建prompt（跨域评估时自动检测输入类型并使用对应模板）
             prompt, detected_domain = _build_prompt_for_domain(input_data)
             if detected_domain == 'flowchart':
                 flowchart_data = json.loads(input_data) if isinstance(input_data, str) else input_data
@@ -171,13 +113,11 @@ class FlowChartExpert(BaseExpert):
                         f"生成指令 - Actors: {elements['actors']}, Actions: {len(elements['actions'])}个, Nodes: {len(elements['nodes'])}个"
                     )
             else:
-                # 跨域评估场景：输入非FlowChart数据，使用与输入类型匹配的模板
                 logger.warning(
                     f"输入数据检测为{detected_domain}类型，使用对应模板（跨域评估场景）"
                 )
                 flowchart_data = {}
 
-            # 调用模型生成
             infer_cfg = get_inference_config()
             instruction = self._generate_with_model(
                 prompt=prompt,
@@ -190,10 +130,8 @@ class FlowChartExpert(BaseExpert):
                 verbose=show_debug
             )
 
-            # 规范化输出（补全 Definition: 标签、去除分隔符等）
             instruction = self._normalize_instruction(instruction)
 
-            # 只在前3个样本输出模型原始输出
             if show_debug:
                 logger.info("=" * 80)
                 logger.info("模型原始输出:")
@@ -201,7 +139,6 @@ class FlowChartExpert(BaseExpert):
                 logger.info(instruction)
                 logger.info("=" * 80)
 
-            # 验证输出格式（仅记录日志，不覆盖模型输出）
             if self.validate_output(instruction):
                 logger.info("指令生成成功,格式验证通过")
             else:
@@ -215,16 +152,6 @@ class FlowChartExpert(BaseExpert):
             return ""
 
     def batch_generate_instruction(self, input_data_list: list, batch_size: int = 8) -> list:
-        """
-        批量生成FlowChart业务逻辑实现指令（提高GPU利用率）
-
-        Args:
-            input_data_list: FlowChart数据列表
-            batch_size: 批处理大小（默认8，适合RTX 5090 32GB）
-
-        Returns:
-            list: 生成的指令列表
-        """
         if not self.is_model_loaded:
             logger.warning("模型未加载,尝试加载模型...")
             if not self.load_model():
@@ -234,11 +161,9 @@ class FlowChartExpert(BaseExpert):
         try:
             logger.info(f"批量生成指令 - 共{len(input_data_list)}个样本，batch_size={batch_size}")
 
-            # 解析所有输入数据并构建prompts
-            # 只收集有效prompt及其原始索引，避免空字符串送入模型导致张量越界
             parsed_data_list = [{}] * len(input_data_list)
-            valid_indices = []   # 原始索引
-            valid_prompts = []   # 对应有效prompt
+            valid_indices = []
+            valid_prompts = []
 
             for idx, data in enumerate(input_data_list):
                 _prompt, _domain = _build_prompt_for_domain(data)
@@ -247,7 +172,6 @@ class FlowChartExpert(BaseExpert):
                         json.loads(data) if isinstance(data, str) else data
                     )
                 else:
-                    # 跨域评估场景：输入非FlowChart数据，使用与输入类型匹配的模板
                     if idx < 3:
                         logger.warning(
                             f"样本{idx}输入检测为{_domain}类型，使用对应模板（跨域评估场景）"
@@ -256,7 +180,6 @@ class FlowChartExpert(BaseExpert):
                 valid_indices.append(idx)
                 valid_prompts.append(_prompt)
 
-            # 批量生成（仅对有效prompt）
             raw_instructions = [""] * len(input_data_list)
             if valid_prompts:
                 infer_cfg = get_inference_config()
@@ -276,7 +199,6 @@ class FlowChartExpert(BaseExpert):
 
             instructions = raw_instructions
 
-            # 输出前3个有效样本的生成结果
             shown = 0
             for i in range(len(instructions)):
                 if shown >= 3:
@@ -289,7 +211,6 @@ class FlowChartExpert(BaseExpert):
                     logger.info("=" * 80)
                     shown += 1
 
-            # 验证每个输出（先规范化再验证，仅记录日志，不覆盖模型输出）
             validated_instructions = []
             for i, instruction in enumerate(instructions):
                 instruction = self._normalize_instruction(instruction)
@@ -305,15 +226,6 @@ class FlowChartExpert(BaseExpert):
             return [""] * len(input_data_list)
 
     def validate_output(self, instruction: str) -> bool:
-        """
-        验证输出格式是否符合FlowChart业务逻辑三段式要求
-
-        Args:
-            instruction: 生成的指令
-
-        Returns:
-            bool: 是否符合格式
-        """
         if not instruction or len(instruction.strip()) < 50:
             logger.debug("指令内容过短")
             return False
@@ -324,7 +236,6 @@ class FlowChartExpert(BaseExpert):
             logger.debug(f"格式验证失败: {result['errors']}")
             return False
 
-        # 额外检查是否包含业务逻辑要求
         if not result['has_business_logic']:
             logger.debug("缺少业务逻辑实现要求")
             return False
@@ -332,19 +243,10 @@ class FlowChartExpert(BaseExpert):
         return True
 
     def _fallback_generation(self, flowchart_data: dict) -> str:
-        """
-        回退方案: 生成基础格式的FlowChart业务逻辑指令
-
-        Args:
-            flowchart_data: FlowChart数据
-
-        Returns:
-            str: 基础格式的指令
-        """
         logger.info("使用回退方案生成指令")
 
-        fallback_instruction = """Definition: In this task, implement the system workflow with specified actors interacting with defined use cases.
-Emphasis & Caution: Ensure all mandatory steps and conditional extensions are properly implemented.
+        fallback_instruction = """Definition: In this task, implement the system workflow with specified actors performing the depicted actions.
+Emphasis & Caution: Ensure all mandatory steps and conditional branches are properly implemented.
 Things to Avoid: Do not focus on UI positioning or visual layout. Avoid implementing frontend styling."""
 
         return fallback_instruction

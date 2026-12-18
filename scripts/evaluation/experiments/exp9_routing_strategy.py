@@ -22,7 +22,7 @@ def routing_summary(rows, scores):
         raise ValueError("Expected exactly one score vector per sample")
     if any(set(v) != set(ALL_TYPES) for v in scores.values()):
         raise ValueError("All four experts must score every sample")
-    domain = {r["id"]: "flowchart" if r["domain"] == "uml" else r["domain"] for r in rows}
+    domain = {r["id"]: r["domain"] for r in rows}
     groups = {d: [i for i in ids if domain[i] == d] for d in ALL_TYPES[:-1]}
     if not all(groups.values()) or sum(map(len, groups.values())) != len(ids):
         raise ValueError("Expected Text, Image and FlowChart test inputs")
@@ -112,7 +112,6 @@ def main():
 
 
 def _plot_oracle_heatmap(oracle_selections):
-    """图2: 4x4 Oracle选择热力图"""
     fig, ax = plt.subplots(figsize=(8, 6))
 
     matrix = np.zeros((4, 4))
@@ -141,7 +140,6 @@ def _plot_oracle_heatmap(oracle_selections):
 
 
 def _plot_per_domain_comparison(strategies):
-    """图3: 分域柱状图"""
     fig, ax = plt.subplots(figsize=(12, 6))
 
     strategy_names = ['Worst Routing', 'Random Routing', 'Hard Routing',
@@ -172,7 +170,6 @@ def _plot_per_domain_comparison(strategies):
 
 
 def _plot_general_oracle_distribution(oracle_selections):
-    """图4: General域Oracle选择分布饼图"""
     fig, ax = plt.subplots(figsize=(8, 6))
 
     general_sel = oracle_selections.get('general', {})
@@ -199,7 +196,6 @@ def _plot_general_oracle_distribution(oracle_selections):
 
 
 def _plot_gap_analysis(gap_analysis):
-    """图5: Oracle-Hard差距分析"""
     fig, ax = plt.subplots(figsize=(8, 5))
 
     per_domain_gaps = gap_analysis.get('per_domain_gaps', {})
@@ -225,7 +221,6 @@ def _plot_gap_analysis(gap_analysis):
 
 
 def _plot_random_variance(random_data):
-    """图6: Random路由方差分析"""
     fig, ax = plt.subplots(figsize=(8, 5))
 
     runs = random_data.get('runs', [])
@@ -239,7 +234,6 @@ def _plot_random_variance(random_data):
             vals = [per_domain[d] for d in domains]
             ax.plot(domains, vals, 'o-', label=f'seed={seed}', markersize=6)
 
-        # 均值线
         mean_per_domain = {}
         for d in ALL_TYPES:
             d_vals = [r['per_domain'].get(d, 0) for r in runs]

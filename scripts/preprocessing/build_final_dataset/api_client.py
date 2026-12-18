@@ -1,10 +1,3 @@
-"""Minimal OpenAI-compatible chat completions helper for reference instruction generation.
-
-Reads credentials strictly from environment variables:
-  - OPENAI_API_KEY: required unless `--dry-run` is passed
-  - OPENAI_BASE_URL: optional API base URL (defaults to https://api.openai.com/v1)
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +21,6 @@ def call_chat_completion(
     timeout: int = 120,
     max_retries: int = 3,
 ) -> str:
-    """Invoke an OpenAI-compatible `/chat/completions` endpoint and return the assistant text."""
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(

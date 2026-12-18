@@ -105,9 +105,7 @@ def main():
 
         def samples(part):
             refs = references(part)
-            return [dict(r, row_id=r["row_id"].replace("uml:", "flowchart:", 1),
-                         domain="flowchart" if r["domain"] == "uml" else r["domain"],
-                         split=part, output=refs[r["row_id"]]) for r in partition(part)]
+            return [dict(r, split=part, output=refs[r["row_id"]]) for r in partition(part)]
 
         if args.stage == "router":
             write_partitions(SimpleNamespace(stage="make-manifest", manifest=manifest, work=dest, seed=42),

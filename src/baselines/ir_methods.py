@@ -1,15 +1,3 @@
-"""
-Information Retrieval Baselines - BM25 and LSA retrieval methods.
-
-Both classes index training examples and retrieve the closest match for a
-given query, returning the corresponding reference output directly
-(no generation involved).
-
-Dependencies:
-  - rank_bm25: pip install rank_bm25
-  - scikit-learn: for TF-IDF vectorization and TruncatedSVD (LSA)
-"""
-
 import sys
 from pathlib import Path
 from typing import Dict, List
@@ -25,26 +13,12 @@ logger = get_logger('baselines.ir_methods')
 
 
 class BM25Retriever:
-    """
-    BM25 retrieval baseline.
-
-    Indexes the training set using BM25Okapi on whitespace-tokenized inputs,
-    then retrieves the output of the highest-scoring training example for each
-    query.
-    """
-
     def __init__(self):
         self._bm25 = None
         self._outputs: List[str] = []
         self._indexed = False
 
     def build_index(self, train_data: List[Dict]) -> None:
-        """
-        Build BM25 index from training data.
-
-        Args:
-            train_data: List of dicts with keys 'input' and 'output'
-        """
         from rank_bm25 import BM25Okapi
 
         tokenized_corpus = [item['input'].split() for item in train_data]
@@ -54,15 +28,6 @@ class BM25Retriever:
         logger.info(f'BM25索引构建完成，共{len(train_data)}条文档')
 
     def retrieve(self, query: str) -> str:
-        """
-        Return the output of the highest-scoring training example.
-
-        Args:
-            query: Input text to match against the index
-
-        Returns:
-            Corresponding training output string
-        """
         if not self._indexed:
             raise RuntimeError('BM25Retriever: call build_index() before retrieve()')
 
@@ -72,15 +37,6 @@ class BM25Retriever:
         return self._outputs[best_idx]
 
     def batch_retrieve(self, queries: List[str]) -> List[str]:
-        """
-        Retrieve outputs for a list of queries.
-
-        Args:
-            queries: List of input strings
-
-        Returns:
-            List of retrieved output strings (same order as queries)
-        """
         results = []
         for i, q in enumerate(queries):
             results.append(self.retrieve(q))
@@ -90,19 +46,7 @@ class BM25Retriever:
 
 
 class LSARetriever:
-    """
-    LSA (Latent Semantic Analysis) retrieval baseline.
-
-    Uses TF-IDF vectorization followed by TruncatedSVD to project inputs into a
-    latent semantic space, then retrieves the nearest neighbor by cosine
-    similarity.
-    """
-
     def __init__(self, n_components: int = 100):
-        """
-        Args:
-            n_components: Number of LSA dimensions (SVD rank)
-        """
         self.n_components = n_components
         self._vectorizer = None
         self._svd = None
@@ -111,12 +55,6 @@ class LSARetriever:
         self._indexed = False
 
     def build_index(self, train_data: List[Dict]) -> None:
-        """
-        Build LSA index from training data.
-
-        Args:
-            train_data: List of dicts with keys 'input' and 'output'
-        """
         from sklearn.decomposition import TruncatedSVD
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.preprocessing import normalize
@@ -140,15 +78,6 @@ class LSARetriever:
         )
 
     def retrieve(self, query: str) -> str:
-        """
-        Retrieve the nearest-neighbor output by cosine similarity.
-
-        Args:
-            query: Input text to match
-
-        Returns:
-            Corresponding training output string
-        """
         if not self._indexed:
             raise RuntimeError('LSARetriever: call build_index() before retrieve()')
 
@@ -163,15 +92,6 @@ class LSARetriever:
         return self._outputs[best_idx]
 
     def batch_retrieve(self, queries: List[str]) -> List[str]:
-        """
-        Retrieve outputs for a list of queries.
-
-        Args:
-            queries: List of input strings
-
-        Returns:
-            List of retrieved output strings (same order as queries)
-        """
         results = []
         for i, q in enumerate(queries):
             results.append(self.retrieve(q))

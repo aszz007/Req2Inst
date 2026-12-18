@@ -1,30 +1,3 @@
-"""
-Unified Recognition Script for Inference
-推理阶段的统一识别脚本
-
-功能:
-  - 识别inputs/目录中的原始图像和FlowChart
-  - 支持单文件或批量处理
-  - 自动判断图像类型（普通图像/FlowChart）
-  - 输出JSON格式的识别结果到outputs/recognition_results/
-
-环境要求: instruction_generator (统一Conda环境，transformers==4.57.0)
-  运行前请先激活环境: conda activate instruction_generator
-
-用法:
-  # 识别单个文件
-  python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image
-
-  # 批量识别目录
-  python scripts/inference/recognize_inputs.py --input path/to/dir --type flowchart
-
-  # 指定视觉模型版本
-  python scripts/inference/recognize_inputs.py --input path/to/image.jpg --type image --version blip2
-
-作者: Inference System
-日期: 2025-02-06
-"""
-
 import argparse
 import json
 import sys
@@ -32,7 +5,6 @@ from pathlib import Path
 from typing import Dict, List, Optional
 from datetime import datetime
 
-# Add project root to path
 project_root = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -44,7 +16,6 @@ logger = get_logger('inference.recognize_inputs')
 
 
 def parse_args():
-    """Parse command line arguments"""
     parser = argparse.ArgumentParser(
         description='Unified recognition script for inference stage'
     )
@@ -83,7 +54,6 @@ def parse_args():
 
 
 def recognize_files(image_files, rec_type, version):
-    """Load one model for an explicit list of files from the same source type."""
     total = len(image_files)
 
     logger.info(f"Found {total} image files")
@@ -92,12 +62,10 @@ def recognize_files(image_files, rec_type, version):
         logger.warning("No image files found")
         return []
 
-    # Initialize model once
     if rec_type == 'flowchart' and version != 'qwen3':
         raise ValueError('FlowChart recognition requires qwen3')
     model = Blip2VisionModel() if version == 'blip2' else VisionModel(version=version)
 
-    # Batch recognition
     results = []
     success_count = 0
 
@@ -107,10 +75,9 @@ def recognize_files(image_files, rec_type, version):
         try:
             if rec_type == 'image':
                 result = (model.recognize_ui_screenshot if version == "qwen3" else model.recognize_image)(str(image_path))
-            else:  # flowchart
+            else:
                 result = model.recognize_flowchart(str(image_path))
 
-            # Add metadata
             result['file_path'] = str(image_path)
             result['file_name'] = image_path.name
             result['recognition_type'] = rec_type
@@ -119,11 +86,10 @@ def recognize_files(image_files, rec_type, version):
 
             results.append(result)
 
-            # Check success
             if rec_type == 'image':
                 if result.get('recognition_status') == 'success':
                     success_count += 1
-            else:  # flowchart
+            else:
                 if result.get('success', False):
                     success_count += 1
 
@@ -146,7 +112,6 @@ def recognize_files(image_files, rec_type, version):
 
 
 def main():
-    """Main function"""
     args = parse_args()
     from scripts.inference.vision_sources import group_files
 
@@ -179,7 +144,6 @@ def main():
         if args.output:
             output_file = Path(args.output)
         else:
-            # Auto-generate output path: outputs/recognition_results/{type}/
             path_cfg = get_path_config()
             output_dir = path_cfg.PROJECT_ROOT / 'outputs' / 'recognition_results' / args.type
 
@@ -188,7 +152,6 @@ def main():
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_file = output_dir / f"{args.type}_recognition_{args.version}_{timestamp}.json"
 
-        # Save results
         output_file.parent.mkdir(parents=True, exist_ok=True)
         with open(output_file, 'w', encoding='utf-8') as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
@@ -199,7 +162,6 @@ def main():
         logger.info(f"Results saved to: {output_file}")
         logger.info("=" * 80)
 
-        # Print output path to stdout for parent script to capture
         print(f"OUTPUT_FILE:{output_file}")
 
     except Exception as e:

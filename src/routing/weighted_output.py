@@ -1,5 +1,3 @@
-"""Decode a shared continuation from one or two Qwen3 LoRA experts."""
-
 from collections import defaultdict
 from dataclasses import dataclass
 from math import isfinite
@@ -19,7 +17,6 @@ class Generation:
 
 
 def combine_scores(logits, weights, mode):
-    """Fuse logits in float32."""
     if mode == 'logit':
         return sum(weight * scores.float() for scores, weight in zip(logits, weights))
     raise ValueError(f'Unknown fusion mode: {mode}')
@@ -37,8 +34,6 @@ def normalize_route(route):
 
 
 class WeightedDecoder:
-    """Use identical greedy decoding and stopping rules for all routes."""
-
     def __init__(self, model, tokenizer, max_prompt_tokens, max_new_tokens):
         if tokenizer.padding_side != 'left' or tokenizer.pad_token_id is None:
             raise ValueError('Decoder requires a tokenizer configured for left padding')
@@ -63,7 +58,6 @@ class WeightedDecoder:
 
     @torch.inference_mode()
     def features(self, prompts, batch_size):
-        """Mean-pool the base model's final states with adapters disabled."""
         features = []
         backbone = self.model.get_base_model().model
         with self.model.disable_adapter():

@@ -1,27 +1,7 @@
-"""
-文本专家训练脚本
-功能：训练Text Expert，将文本需求转换为众包指令
-环境：instruction_generator（transformers==4.57.0）
-基础模型：Qwen3-8B（默认）
-输出：checkpoints/lora_moe/text_expert/
-
-使用方法：
-  # 方法1: 通过环境管理脚本运行（推荐）
-  python scripts/run_with_env.py --env text --script scripts/training/train_text_expert.py
-
-  # 方法2: 直接在instruction_generator环境中运行
-  conda activate instruction_generator
-  python scripts/training/train_text_expert.py
-
-作者：Training System
-日期：2025-02-15
-"""
-
 import sys
 import argparse
 from pathlib import Path
 
-# 添加项目根目录到路径
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -32,7 +12,6 @@ from src.utils.logger import get_logger
 logger = get_logger('training.train_text_expert')
 
 def detect_rtx5090() -> bool:
-    """检测是否为RTX 5090显卡"""
     try:
         import torch
         if torch.cuda.is_available():
@@ -43,7 +22,6 @@ def detect_rtx5090() -> bool:
     return False
 
 def print_header():
-    """打印训练开始的标题"""
     print("=" * 80)
     print(" " * 20 + "文本专家训练 (Text Expert Training)")
     print("=" * 80)
@@ -51,7 +29,6 @@ def print_header():
 
 
 def print_config(use_4bit: bool, use_rtx5090_opt: bool):
-    """打印训练配置"""
     path_cfg = get_path_config()
     train_cfg = get_training_config()
     lora_cfg = get_lora_config('conservative')
@@ -97,19 +74,16 @@ def print_config(use_4bit: bool, use_rtx5090_opt: bool):
 
 
 def validate_environment():
-    """验证运行环境"""
     import os
 
     print("验证运行环境...")
     print("-" * 80)
 
-    # 检查transformers版本
     try:
         import transformers
         version = transformers.__version__
         print(f"Transformers版本: {version}")
 
-        # Text Expert应该使用transformers 4.57.0（统一环境）
         try:
             v_parts = version.split('.')
             major, minor = int(v_parts[0]), int(v_parts[1])
@@ -122,7 +96,6 @@ def validate_environment():
         logger.error("未安装transformers库")
         return False
 
-    # 检查PEFT
     try:
         import peft
         print(f"PEFT版本: {peft.__version__}")
@@ -130,7 +103,6 @@ def validate_environment():
         logger.error("未安装PEFT库，请运行: pip install peft --break-system-packages")
         return False
 
-    # 检查PyTorch
     try:
         import torch
         print(f"PyTorch版本: {torch.__version__}")
@@ -149,8 +121,6 @@ def validate_environment():
 
 
 def main():
-    """主训练流程"""
-    # 解析命令行参数
     parser = argparse.ArgumentParser(description='训练文本专家（默认遵循论文 Table 1：BF16+TF32, r=64, 全线性层, 有效batch=16, max 10轮）')
     parser.add_argument('--lora-preset', choices=('conservative', 'budget_matched', 'modality_id'),
                         default='conservative',
@@ -160,22 +130,18 @@ def main():
 
     args = parser.parse_args()
 
-    # 打印标题
     print_header()
 
-    # 验证环境
     if not validate_environment():
         logger.error("环境验证失败，请检查依赖库")
         return 1
 
-    # 检测是否为RTX 5090
     is_rtx5090 = detect_rtx5090()
-    use_rtx5090_opt = is_rtx5090  # 自动启用优化
+    use_rtx5090_opt = is_rtx5090
 
     if is_rtx5090:
         logger.info("检测到RTX 5090，启用优化配置")
 
-    # 创建训练器（会自动从环境变量读取配置）
     logger.info("创建文本专家训练器...")
     try:
         trainer = LoRATrainer(
@@ -191,26 +157,22 @@ def main():
         logger.error(traceback.format_exc())
         return 1
 
-    # 设置模型
     logger.info("设置模型和LoRA配置...")
     if not trainer.setup_model():
         logger.error("模型设置失败")
         return 1
 
-    # 准备数据
     logger.info("准备训练数据...")
     if not trainer.prepare_data():
         logger.error("数据准备失败")
         return 1
 
-    # 打印数据统计
     status = trainer.get_training_status()
     print(f"数据统计:")
     print(f"  - 训练样本: {status['train_samples']}")
     print(f"  - 验证样本: {status['val_samples']}")
     print()
 
-    # 开始训练
     logger.info("开始训练...")
     print("=" * 80)
     print("训练开始 - 这可能需要较长时间，请耐心等待...")

@@ -16,7 +16,7 @@ from time import perf_counter
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-DOMAINS = ('text', 'image', 'flowchart', 'uml')
+DOMAINS = ('text', 'image', 'flowchart')
 EXPERTS = ('text', 'image', 'flowchart', 'general')
 SPLITS = ('train', 'validation', 'test')
 BASE = ROOT / 'base_models/Qwen3-8B'
@@ -104,7 +104,7 @@ def load_references(path, rows):
 def build_prompts(splits):
     from models.prompt_templates import FlowChartInstructionTemplate, ImageInstructionTemplate, TextInstructionTemplate
 
-    templates = {'text': TextInstructionTemplate, 'image': ImageInstructionTemplate, 'uml': FlowChartInstructionTemplate, 'flowchart': FlowChartInstructionTemplate}
+    templates = {'text': TextInstructionTemplate, 'image': ImageInstructionTemplate, 'flowchart': FlowChartInstructionTemplate}
     prompts = {}
     prompt_splits = {}
     for split, rows in splits.items():
@@ -155,7 +155,6 @@ def environment(args):
 
 
 def run_generation(args, decoder, rows, prompts, routes, name, binding, mode='logit'):
-    """Persist complete shards, each bound to data, weights, routes and runtime settings."""
     selected = [prompts[row['id']] for row in rows]
     signature = digest([binding, name, mode, args.batch_size, rows, selected, routes])
     generations = []
@@ -223,7 +222,6 @@ def train_router(features, scores, n_train, seed, epochs):
 
 
 def equal_top2_routes(weighted_routes):
-    """Assign equal 0.5 / 0.5 weights to the exact same Top-2 experts chosen by the router."""
     return [[(route[0][0], 0.5), (route[1][0], 0.5)] for route in weighted_routes]
 
 
@@ -296,7 +294,7 @@ def predict(args, manifest, rows, prompts, binding, runtime, decoder):
     fused = top2_routes(probabilities)
     equal_fused = equal_top2_routes(fused)
     methods = {
-        'hard_by_domain': ([[('flowchart' if row['domain'] == 'uml' else row['domain'], 1.0)] for row in rows], 'logit'),
+        'hard_by_domain': ([[(row['domain'], 1.0)] for row in rows], 'logit'),
         'general_only': (single('general', rows), 'logit'),
         'learned_top1': ([[(route[0][0], 1.0)] for route in fused], 'logit'),
         'equal_top2': (equal_fused, fusion_mode),
@@ -417,7 +415,6 @@ def score_run(args):
 
 
 def make_diagnostic(args):
-    """Build a strict source-isolated manifest using val for router train/validation and test strictly for test."""
     from src.training.data_loader import GeneralDatasetLoader, split_dataset_for_expert
 
     _, val_rows, test_rows = split_dataset_for_expert(GeneralDatasetLoader(use_domain_templates=True).load_all_data(), 'general')
@@ -462,7 +459,6 @@ def write_partitions(args, val_rows, test_rows):
 
 
 def verify_decoder(args, rows, prompts, decoder):
-    """Check real HF greedy output, endpoint identity and batch invariance."""
     import torch
     from transformers import GenerationConfig
 

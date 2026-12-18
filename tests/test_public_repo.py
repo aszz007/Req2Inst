@@ -1,5 +1,3 @@
-"""Offline synthetic verification tests for splits, routing isolation, fusion, configs, metrics, and manifests."""
-
 from __future__ import annotations
 
 import csv
@@ -57,7 +55,6 @@ def _write_synthetic_splits(path: Path, rows: list[dict[str, str]]) -> Path:
 
 
 def _write_minimal_xlsx(path: Path, sheet_name: str, rows: list[list[object]]) -> Path:
-    """Write a minimal valid OOXML .xlsx file using only Python stdlib (synthetic test helper)."""
     def _col_ref(idx: int) -> str:
         out = ""
         n = idx + 1
@@ -161,14 +158,12 @@ class PublicRepoVerificationTest(unittest.TestCase):
             self.assertEqual([r["row_id"] for r in te1], ["text:C:4"])
             self.assertEqual((tr1, va1, te1), (tr2, va2, te2))
 
-            # Full mode must reject an incomplete subset; subset mode permits it
             subset = text_rows[:2]
             with self.assertRaises(ValueError):
                 split_dataset_for_expert(subset, "text", splits_csv=split_file, require_complete=True)
             s_tr, s_va, s_te = split_dataset_for_expert(subset, "text", splits_csv=split_file, require_complete=False)
             self.assertEqual(len(s_tr) + len(s_va) + len(s_te), 2)
 
-            # General merge must equal exact partition-wise union of the three domains and preserve metadata
             all_rows = text_rows + [
                 {"row_id": "image:10", "input": "i10", "output": "o10"},
                 {"row_id": "image:11", "input": "i11", "output": "o11"},
@@ -187,11 +182,9 @@ class PublicRepoVerificationTest(unittest.TestCase):
     def test_fixed_split_rejects_bad_ids_duplicates_conflicts_and_leaks(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            # 1. Missing splits table
             with self.assertRaises(FileNotFoundError):
                 load_official_splits(tmp_path / "missing.csv")
 
-            # 2. Cross-partition source_id leakage in splits.csv
             leaked_src_csv = _write_synthetic_splits(
                 tmp_path / "leaked_src.csv",
                 [
@@ -202,7 +195,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_official_splits(leaked_src_csv)
 
-            # 3. Cross-partition group_id leakage in splits.csv
             leaked_grp_csv = _write_synthetic_splits(
                 tmp_path / "leaked_grp.csv",
                 [
@@ -221,22 +213,18 @@ class PublicRepoVerificationTest(unittest.TestCase):
                     {"row_id": "text:C:3", "domain": "text", "source_id": "text:C:s3", "group_id": "g3", "split": "test"},
                 ],
             )
-            # Missing / empty row_id -> ValueError (no random fallback)
             with self.assertRaises(ValueError):
                 split_dataset_by_table([{"input": "a", "output": "b"}], splits_csv=valid_csv, require_complete=False)
             with self.assertRaises(ValueError):
                 split_dataset_by_table([{"row_id": "  ", "input": "a"}], splits_csv=valid_csv, require_complete=False)
-            # Unknown row_id -> KeyError
             with self.assertRaises(KeyError):
                 split_dataset_by_table([{"row_id": "text:C:999"}], splits_csv=valid_csv, require_complete=False)
-            # Duplicate row_id -> ValueError
             with self.assertRaises(ValueError):
                 split_dataset_by_table(
                     [{"row_id": "text:C:1"}, {"row_id": "text:C:1"}],
                     splits_csv=valid_csv,
                     require_complete=False,
                 )
-            # Conflicting split on record -> ValueError
             with self.assertRaises(ValueError):
                 split_dataset_by_table(
                     [{"row_id": "text:C:1", "split": "test"}],
@@ -245,7 +233,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
                 )
 
     def test_router_group_isolation_and_cache_version_guards(self):
-        # Test records rejected from router train/val
         with self.assertRaises(ValueError):
             split_router_groups(
                 [
@@ -254,21 +241,19 @@ class PublicRepoVerificationTest(unittest.TestCase):
                 ]
             )
 
-        # Duplicated specialized + General records deduplicated and kept group-isolated
         val_records = [
             {"row_id": "text:C:1", "source_id": "s1", "group_id": "g1", "split": "val"},
             {"row_id": "text:C:2", "source_id": "s1", "group_id": "g1", "split": "val"},
-            {"row_id": "text:C:1", "source_id": "s1", "group_id": "g1", "split": "val"},  # duplicate General view
+            {"row_id": "text:C:1", "source_id": "s1", "group_id": "g1", "split": "val"},
             {"row_id": "image:10", "source_id": "s2", "group_id": "g2", "split": "val"},
             {"row_id": "image:11", "source_id": "s3", "group_id": "g3", "split": "val"},
             {"row_id": "flowchart:a_0", "source_id": "s4", "group_id": "g4", "split": "val"},
         ]
         r_tr, r_va = split_router_groups(val_records, val_ratio=0.25, seed=42)
-        self.assertEqual(len(r_tr) + len(r_va), 5)  # 6 rows minus 1 duplicate
+        self.assertEqual(len(r_tr) + len(r_va), 5)
         self.assertEqual({r["group_id"] for r in r_tr} & {r["group_id"] for r in r_va}, set())
         self.assertEqual({r["source_id"] for r in r_tr} & {r["source_id"] for r in r_va}, set())
 
-        # Cache isolation by data version, split, sample IDs, and model version
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             feats = np.ones((2, 8), dtype=np.float32)
@@ -282,7 +267,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
                 row_ids=["r1", "r2"],
                 labels=labels,
             )
-            # Refuses loading test cache for router training
             with self.assertRaises(ValueError):
                 load_feature_cache(
                     f_path,
@@ -292,7 +276,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
                     expected_row_ids=["r1", "r2"],
                     for_router_training=True,
                 )
-            # Refuses mismatched model_version or sample IDs
             with self.assertRaises(ValueError):
                 load_feature_cache(
                     f_path,
@@ -318,7 +301,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             )
             self.assertEqual(ok["row_ids"], ["r1", "r2"])
 
-            # Prediction cache isolation
             save_predictions_cache(
                 [{"index": 0, "row_id": "r1", "input": "i", "prediction": "p", "reference": "ref"}],
                 "lora_moe",
@@ -363,20 +345,19 @@ class PublicRepoVerificationTest(unittest.TestCase):
         norm = normalize_route([("general", 3.0), ("text", 1.0)])
         self.assertEqual(norm, [("general", 0.75), ("text", 0.25)])
         with self.assertRaises(ValueError):
-            normalize_route([("text", 0.5), ("text", 0.5)])  # duplicate experts
+            normalize_route([("text", 0.5), ("text", 0.5)])
 
         z1 = torch.tensor([[10.0, 9.0, 0.0]])
         z2 = torch.tensor([[0.0, 4.0, 5.0]])
         w = torch.tensor([[[0.5]], [[0.5]]])
         fused_logit = combine_scores([z1, z2], w, "logit")
-        self.assertEqual(int(fused_logit.argmax(-1).item()), 1)  # (9+4)/2=6.5 > (10+0)/2=5.0
+        self.assertEqual(int(fused_logit.argmax(-1).item()), 1)
 
     def test_official_thresholds_and_mutually_exclusive_binary_f1(self):
         self.assertEqual(EvaluationThresholds.ROUGE_L_THRESHOLD, 0.5)
         self.assertEqual(EvaluationThresholds.BERTSCORE_F1_THRESHOLD, 0.85)
         self.assertTrue(EvaluationThresholds.USE_AND_LOGIC)
 
-        # Boundary checks: exact 0.50 & 0.85 -> TP; 0.4999 or 0.8499 -> FP; format fail -> FN
         res = summarize_binary(
             rouges=[0.50, 0.4999, 0.80, 0.80, 0.20],
             berts=[0.85, 0.90, 0.8499, 0.95, 0.70],
@@ -434,7 +415,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
         rcfg = get_router_config()
         self.assertEqual((rcfg.optimizer, rcfg.learning_rate, rcfg.top_k, rcfg.fusion_mode), ("adamw", 5e-4, 2, "logit"))
 
-        # Instantiate LoRATrainer without loading any model to verify real config pass-through
         trainer = LoRATrainer(expert_type="text")
         self.assertFalse(trainer.use_4bit)
         self.assertEqual((trainer.lora_rank, trainer.lora_alpha, trainer.lora_dropout), (64, 128, 0.05))
@@ -470,7 +450,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
     def test_human_eval_excel_converter_synthetic_and_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            # 1. Synthetic long-format .xlsx with extra PII-like columns that MUST be dropped
             long_rows = [
                 ["rater_id", "method", "item_id", "dimension", "score", "contact_email", "submitted_at", "region"],
             ]
@@ -478,7 +457,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             dims = ["Clarity", "Completeness", "Usability"]
             raters = ["synthetic_person_B", "synthetic_person_A", "synthetic_person_C"]
             items = ["item_001", "item_002"]
-            # Reverse order for second method to verify identical canonical rater ordering is enforced
             for m_idx, method in enumerate(methods):
                 r_iter = list(reversed(raters)) if m_idx == 1 else raters
                 for r in r_iter:
@@ -493,23 +471,19 @@ class PublicRepoVerificationTest(unittest.TestCase):
             parsed_long = read_table_rows(xlsx_long, sheet="Ratings")
             payload = convert_long_table(parsed_long, reference_method="Req2Inst")
 
-            # Verify strict anonymization: zero raw respondent strings or dropped metadata in serialized JSON
             serialized = json.dumps(payload)
             self.assertNotIn("example.invalid", serialized)
             self.assertNotIn("synthetic_person_", serialized)
             self.assertNotIn("RegionX", serialized)
             self.assertEqual(payload["dropped_non_allowlisted_columns"], 3)
             self.assertEqual(payload["rater_ids"], ["rater_01", "rater_02", "rater_03"])
-            # Rater order must match first-seen order [B (+0.5), A (+0.0), C (+1.0)] for BOTH methods
             self.assertEqual(payload["rater_means"]["Req2Inst"]["Clarity"], [4.5, 4.0, 5.0])
             self.assertEqual(payload["rater_means"]["LoRA (Task-Specific)"]["Clarity"], [3.5, 3.0, 4.0])
 
-            # Feed directly into human_eval_stats.py
             stats = analyze_json_input(payload)
             self.assertIn("Req2Inst_vs_LoRA (Task-Specific)", stats["wilcoxon_tests"])
             self.assertEqual(set(stats["krippendorff_ordinal_alpha"].keys()), set(dims))
 
-            # 2. Synthetic wide-format .xlsx workbooks via example field mapping
             mapping = json.loads(
                 (REPO_ROOT / "config" / "human_eval_field_mapping.example.json").read_text(encoding="utf-8")
             )
@@ -552,7 +526,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             wide_stats = analyze_json_input(wide_payload)
             self.assertEqual(len(wide_stats["method_summary"]), 4)
 
-            # 3. Validation checks: invalid dimension, missing score, out-of-range score, duplicate row
             bad_dim = [dict(parsed_long[0], dimension="Fluency")]
             with self.assertRaises(ValueError):
                 convert_long_table(bad_dim)
@@ -569,7 +542,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 convert_long_table(dup_rows)
 
-            # Duplicate rater in wide sheet
             dup_wide = read_table_rows(rm_xlsx, sheet="Means")
             dup_wide.append(dict(dup_wide[0]))
             with self.assertRaises(ValueError):
@@ -648,7 +620,6 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertEqual(GeneralInstructionTemplate.detect_input_type(ui_json), "image")
         self.assertIn("frontend UI implementation", GeneralInstructionTemplate.build_prompt(ui_json, force_type="image"))
 
-        # Manuscript Section 3.2 example omits optional 'In this task,' prefix and must score 1.0 format validity
         manuscript_example = (
             "Definition: Implement a user authentication function that verifies the username and password before granting access to the system.\n"
             "Emphasis & Caution: Ensure that both credentials are verified and that system access is granted only after successful authentication.\n"
@@ -658,19 +629,16 @@ class PublicRepoVerificationTest(unittest.TestCase):
         self.assertTrue(vres.is_valid)
         self.assertEqual(vres.format_score, 1.0)
 
-        # Table 2 external zero-shot API generator dry-run across all 4 models
         for model_id in APIZeroShotGenerator.MANUSCRIPT_API_MODELS.values():
             out = APIZeroShotGenerator(model_id).generate("The system shall log errors.", dry_run=True)
             self.assertIn("Definition:", out)
             self.assertIn("Things to Avoid:", out)
 
-        # MoEModel routing strategy validation
         moe = MoEModel(routing_strategy="top2_weighted")
         self.assertEqual(moe.routing_strategy, "top2_weighted")
         with self.assertRaises(ValueError):
             MoEModel(routing_strategy="invalid_strategy")
 
-        # Human evaluation doc must list all 11 anonymized raters and contain zero email addresses
         he_doc = (REPO_ROOT / "docs" / "human-evaluation.md").read_text(encoding="utf-8")
         for pid in [f"P{i:02d}" for i in range(1, 12)]:
             self.assertIn(pid, he_doc)

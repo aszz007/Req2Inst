@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Experiment 7. Select LoRA hyperparameters on validation data.
-"""
 
 import sys
 import traceback
@@ -31,36 +29,25 @@ path_cfg = get_path_config()
 CACHE_DIR = path_cfg.OUTPUTS_DIR / 'inference_cache' / 'lora_moe_exp7' / 'validation'
 EXP_DIR   = path_cfg.OUTPUTS_DIR / 'evaluations' / 'experiments' / 'exp7_flowchart_hyperparameters' / 'validation'
 
-# -------------------------------------------------------------------------
-# Validation reference configuration.
-# -------------------------------------------------------------------------
 BASELINE_RANK    = 64
 BASELINE_ALPHA   = 128
 BASELINE_DROPOUT = 0.05
 
-# -------------------------------------------------------------------------
-# 12 configurations  (rank, alpha, dropout)
-# Alpha = 2 × rank throughout (same scaling convention as Exp4)
-# -------------------------------------------------------------------------
 CONFIGS = [
-    (64, 128, 0.05),   # validation baseline
-    (8,  16,  0.05),   # floor: minimum rank to bound the performance curve
+    (64, 128, 0.05),
+    (8,  16,  0.05),
     (16, 32,  0.0),
     (16, 32,  0.05),
     (16, 32,  0.1),
     (32, 64,  0.0),
     (32, 64,  0.05),
     (32, 64,  0.1),
-    (48, 96,  0.05),   # intermediate: does FlowChart peak before r64?
-    (64, 128, 0.0),    # same rank as baseline, dropout ablation
-    (64, 128, 0.1),    # same rank as baseline, dropout ablation
-    (96, 192, 0.05),   # upper bound: does more capacity help FlowChart at all?
+    (48, 96,  0.05),
+    (64, 128, 0.0),
+    (64, 128, 0.1),
+    (96, 192, 0.05),
 ]
 
-
-# =========================================================================
-# Helpers
-# =========================================================================
 
 def _config_name(rank, alpha, dropout):
     return f'flowchart_r{rank}_a{alpha}_d{dropout}'
@@ -71,16 +58,10 @@ def _is_baseline(rank, alpha, dropout):
 
 
 def _get_ckpt_path(rank, alpha, dropout):
-    """Keep each search checkpoint separate from production adapters."""
     return path_cfg.CHECKPOINTS_DIR / 'lora_moe_exp7' / _config_name(rank, alpha, dropout)
 
 
-# =========================================================================
-# Training
-# =========================================================================
-
 def train_config(rank, alpha, dropout, args):
-    """Train the LoRA config if its checkpoint does not yet exist."""
     ckpt_path = _get_ckpt_path(rank, alpha, dropout)
 
     if (ckpt_path / 'adapter_model.safetensors').is_file() and not args.force_retrain:
@@ -103,20 +84,7 @@ def train_config(rank, alpha, dropout, args):
     logger.info(f'训练完成: {ckpt_path}')
 
 
-# =========================================================================
-# Inference
-# =========================================================================
-
 def run_inference(rank, alpha, dropout, val_data, args):
-    """
-    Run inference for one config and cache the predictions.
-    Returns the loaded cache dict, or None on failure.
-
-    Note on batch_size:
-      FlowChart sequences average 1063 tokens (95th-percentile 1554 tokens).
-      Training already uses batch=1 to avoid OOM.  For inference we use
-      batch_size=2 as a safe default; reduce further if OOM occurs.
-    """
     cfg_name = _config_name(rank, alpha, dropout)
     filename = f'{cfg_name}_smoke.json' if args.test_mode else f'{cfg_name}_predictions.json'
 
@@ -150,13 +118,11 @@ def run_inference(rank, alpha, dropout, val_data, args):
         inputs, references = inputs[:10], references[:10]
 
     try:
-        # batch_size=2: FlowChart平均序列长度1063 tokens，比Text长3倍，需使用更保守的batch
         predictions = expert.batch_generate_instruction(inputs, batch_size=2)
     except Exception as e:
         logger.error(f'{cfg_name}: 生成失败: {e}')
         return None
     finally:
-        # finally保证无论成功还是异常都释放显存，避免双重unload
         expert.unload_model()
 
     samples = [
@@ -171,15 +137,7 @@ def run_inference(rank, alpha, dropout, val_data, args):
     return load_predictions_cache(CACHE_DIR, filename)
 
 
-# =========================================================================
-# Visualizations
-# =========================================================================
-
 def plot_rank_vs_rouge(config_results, exp_dir):
-    """
-    Line chart: mean ROUGE-L per rank with std error bars.
-    Mirrors exp4's rank_vs_rougeL plot for direct comparison.
-    """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -196,7 +154,6 @@ def plot_rank_vs_rouge(config_results, exp_dir):
     ax.errorbar(x, y, yerr=std, marker='o', capsize=5, linewidth=2,
                 color='steelblue', label='Mean ROUGE-L ± std')
 
-    # Annotate baseline
     if BASELINE_RANK in ranks:
         bi = x.index(BASELINE_RANK)
         ax.annotate(
@@ -226,20 +183,12 @@ def plot_rank_vs_rouge(config_results, exp_dir):
 
 
 def plot_all_configs_bar(config_results, exp_dir):
-    """
-    Horizontal bar chart of all 12 configs sorted by ROUGE-L.
-
-    This provides the per-config granularity that the rank-averaged line
-    chart cannot show, and is suitable for direct inclusion in a paper table
-    or appendix figure.
-    """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
     if not config_results:
         return
 
-    # Sort ascending so the best config appears at the top
     sorted_items = sorted(
         config_results.items(),
         key=lambda kv: kv[1].get('generation_quality', {}).get('rougeL', 0)
@@ -258,11 +207,11 @@ def plot_all_configs_bar(config_results, exp_dir):
         labels.append(_config_name(rank, alpha, dropout))
         values.append(rougeL)
         if _is_baseline(rank, alpha, dropout):
-            colors.append('#aec6cf')       # baseline: light blue
+            colors.append('#aec6cf')
         elif rougeL > baseline_rougeL:
-            colors.append('#77dd77')       # better than baseline: green
+            colors.append('#77dd77')
         else:
-            colors.append('#ff9999')       # worse than baseline: red
+            colors.append('#ff9999')
 
     fig, ax = plt.subplots(figsize=(10, max(5, len(labels) * 0.55)))
     bars = ax.barh(labels, values, color=colors, edgecolor='gray', height=0.6)
@@ -271,7 +220,6 @@ def plot_all_configs_bar(config_results, exp_dir):
         ax.text(val + 0.002, bar.get_y() + bar.get_height() / 2,
                 f'{val:.4f}', va='center', fontsize=8)
 
-    # Baseline reference line
     if baseline_rougeL > 0:
         ax.axvline(baseline_rougeL, color='steelblue', linestyle='--',
                    linewidth=1.5, label=f'Baseline ROUGE-L = {baseline_rougeL:.4f}')
@@ -289,10 +237,6 @@ def plot_all_configs_bar(config_results, exp_dir):
 
 
 def plot_heatmap_dropout_alpha(config_results, exp_dir, fixed_rank=32):
-    """
-    Heatmap: dropout × alpha ROUGE-L for a fixed rank.
-    Mirrors exp4's heatmap.  fixed_rank=32 has the most configurations (3).
-    """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -335,11 +279,6 @@ def plot_heatmap_dropout_alpha(config_results, exp_dir, fixed_rank=32):
 
 
 def plot_dropout_effect(config_results, exp_dir):
-    """
-    Line chart: for each rank that has multiple dropout settings,
-    ROUGE-L vs dropout.
-    Reveals whether FlowChart is more regularisation-sensitive than Text.
-    """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -378,17 +317,6 @@ def plot_dropout_effect(config_results, exp_dir):
 
 
 def plot_flowchart_vs_text_transfer(config_results, exp_dir):
-    """
-    Bar chart comparing the text-transfer baseline (r64, applied from Exp4)
-    against the best FlowChart-specific config found in Exp7.
-
-    Directly answers: does domain-specific hyperparameter search beat
-    cross-modal parameter transfer?
-
-    Edge cases handled:
-      - If best config == baseline: show a single bar with a note.
-      - If best config worse than baseline: still display both with Δ<0.
-    """
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -433,7 +361,6 @@ def plot_flowchart_vs_text_transfer(config_results, exp_dir):
             color='darkgreen' if delta >= 0 else 'crimson'
         )
     else:
-        # best == baseline case
         ax.annotate(
             'Baseline is already the best config found',
             xy=(0.5, 0.93), xycoords='axes fraction',
@@ -451,10 +378,6 @@ def plot_flowchart_vs_text_transfer(config_results, exp_dir):
     logger.info(f'对比图已保存: {path}')
 
 
-# =========================================================================
-# Main
-# =========================================================================
-
 def run(args):
     logger.info('=' * 80)
     logger.info('实验7: FlowChart专家 LoRA超参数优化')
@@ -463,8 +386,6 @@ def run(args):
     logger.info(f'配置总数: {len(CONFIGS)}')
     logger.info('=' * 80)
 
-    # FlowChartDatasetLoader uses load_csv_file() (singular),
-    # unlike TextDatasetLoader.load_csv_files() (plural) used in exp4
     logger.info('加载FlowChart数据集...')
     all_data = FlowChartDatasetLoader().load_csv_file()
     _, val_data, _ = split_dataset_for_expert(all_data, 'flowchart')
@@ -525,7 +446,6 @@ def run(args):
             logger.error(f'{cfg_name}: 评估失败: {e}')
             logger.error(traceback.format_exc())
 
-    # ---- Best config + delta vs baseline ----
     if results['configs']:
         best = max(results['configs'],
                    key=lambda c: c['generation_quality'].get('rougeL', 0))
@@ -547,11 +467,9 @@ def run(args):
             )
             results['baseline_delta'] = delta
 
-    # ---- Save results ----
     EXP_DIR.mkdir(parents=True, exist_ok=True)
     save_experiment_results(results, EXP_DIR, 'results.json')
 
-    # ---- Plots ----
     try:
         plot_rank_vs_rouge(config_results, EXP_DIR)
         plot_all_configs_bar(config_results, EXP_DIR)
@@ -562,7 +480,6 @@ def run(args):
         logger.warning(f'绘图失败: {e}')
         logger.warning(traceback.format_exc())
 
-    # ---- Summary table: sorted by ROUGE-L desc, with Δ vs baseline column ----
     baseline_rougeL = next(
         (c['generation_quality'].get('rougeL', 0)
          for c in results['configs'] if c.get('is_baseline')),
@@ -595,12 +512,7 @@ def run(args):
     logger.info(f'\n结果已保存至: {EXP_DIR}')
 
 
-# =========================================================================
-# CLI
-# =========================================================================
-
 def _delete_caches_for_rerun(rerun_configs_str):
-    """Delete inference cache files for the specified config names."""
     names = [n.strip() for n in rerun_configs_str.split(',') if n.strip()]
     for name in names:
         cache_file = CACHE_DIR / f'{name}_predictions.json'

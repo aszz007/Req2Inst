@@ -299,7 +299,6 @@ def extract_domain_from_header(header: str) -> str:
 
 
 def clean_flowchart_json(json_str: str) -> str:
-    """Normalize FlowChart JSON while removing any layout-only `position` attributes."""
     try:
         data = json.loads(json_str)
         if isinstance(data, dict) and isinstance(data.get("actors"), list):

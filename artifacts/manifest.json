@@ -7,24 +7,24 @@
       "name": "SHA256SUMS.txt",
       "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/SHA256SUMS.txt",
       "bytes": 1325,
-      "sha256": "b27ed561edff71ad225811310521a85b42d9cfdc213b19fb2fe759d9d4587f55"
+      "sha256": "d040d0b0fb029693481824bced174af0d3dd6ada94f1f39f8377fee76ad4da58"
     },
     {
       "name": "eval-caches-all.zip",
       "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/eval-caches-all.zip",
-      "bytes": 19543247,
-      "sha256": "67a9abc43883a4874610e4ec1ebb4611e393ac2350edf2575950f82cdc240f29",
-      "files": 112,
-      "unpacked_bytes": 45981960,
+      "bytes": 19463971,
+      "sha256": "979b05aa586e6a666fd81e8b43c6f289854bc12a66b145faaff43d11c75ddc64",
+      "files": 111,
+      "unpacked_bytes": 42491227,
       "directory": "03_eval_caches/"
     },
     {
       "name": "predictions-all.zip",
       "url": "https://github.com/aszz007/Req2Inst/releases/download/v1.0.0/predictions-all.zip",
-      "bytes": 5892187,
-      "sha256": "5ae40175474f88526a3384430c683b8d139542c4aca217e712abc8e03f741dca",
+      "bytes": 5806816,
+      "sha256": "27c60b9fb86f47c866733e4e3ad71943e6f3740e29f161c64a85c249cc551328",
       "files": 64,
-      "unpacked_bytes": 48412820,
+      "unpacked_bytes": 46208361,
       "directory": "02_predictions/"
     },
     {

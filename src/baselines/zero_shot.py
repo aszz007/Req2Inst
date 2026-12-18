@@ -1,19 +1,3 @@
-"""
-Zero-Shot and Few-Shot Generation Baseline.
-
-Loads the base Qwen3-8B model WITHOUT any LoRA adapter and uses it for:
-  - Zero-shot instruction generation (n_shots=0)
-  - Few-shot instruction generation (n_shots=1, 3, 5, ...)
-
-The few-shot prompt prepends n example (input, output) pairs before the query,
-using the same three-part structure as the fine-tuned experts.
-
-GPU batching note: batch_generate() delegates to LanguageModel.generate_batch()
-which performs left-padded batched inference on GPU, significantly reducing
-CPU overhead and improving GPU utilization compared to sequential single-sample
-calls.
-"""
-
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -26,10 +10,6 @@ from src.utils.logger import get_logger
 
 logger = get_logger('baselines.zero_shot')
 
-# Maximum new tokens for baseline generation.  The expected output is a
-# three-part instruction of ~35 words (~47 tokens).  200 tokens is generous
-# enough to cover edge cases while preventing the base model from generating
-# run-on explanations that collapse ROUGE-L scores.
 _BASELINE_MAX_NEW_TOKENS = 200
 
 
@@ -39,27 +19,6 @@ def _build_few_shot_prompt(
     n_shots: int,
     examples: List[Dict]
 ) -> str:
-    """
-    Build a few-shot prompt in Qwen3 chat template format.
-
-    Uses the standard <|im_start|>/<|im_end|> structure so the base model
-    receives input in the same format as the fine-tuned experts, ensuring
-    consistent generation quality.
-
-    For zero-shot (n_shots=0) only the query is included in the user turn.
-    For few-shot, example (input, output) pairs are prepended in the user turn.
-
-    Args:
-        input_text: Actual query input
-        input_type: One of 'text', 'image', 'flowchart'
-        n_shots: Number of examples to prepend
-        examples: List of dicts with keys 'input' and 'output'. Only the
-                  first n_shots entries are used.
-
-    Returns:
-        Complete prompt string in Qwen3 chat format (without thinking block;
-        LanguageModel._suppress_thinking handles that at generation time)
-    """
     type_desc = {
         'text': 'software requirements to crowdsourcing instruction',
         'image': 'image description to crowdsourcing annotation instruction',
@@ -101,34 +60,12 @@ def _build_few_shot_prompt(
 
 
 class ZeroShotGenerator:
-    """
-    Zero-shot and few-shot generator using the base Qwen3-8B model (no LoRA).
-
-    load_model() / unload_model() follow the same pattern as expert classes so
-    experiment scripts can treat this class uniformly.
-
-    batch_generate() delegates to LanguageModel.generate_batch() for true GPU
-    batching, eliminating the CPU bottleneck caused by sequential single-sample
-    inference.
-    """
-
     def __init__(
         self,
         base_model_path: str = None,
         use_4bit: bool = False,
         max_new_tokens: Optional[int] = None
     ):
-        """
-        Args:
-            base_model_path: Path to Qwen3-8B weights directory.
-                             If None, resolved from get_path_config().
-            use_4bit: Compatibility argument. Must be False.
-            max_new_tokens: Override max_new_tokens for generation.  Defaults
-                            to _BASELINE_MAX_NEW_TOKENS (200) so the base model
-                            does not produce run-on explanations that degrade
-                            ROUGE-L scores.  Pass a larger value explicitly if
-                            needed (e.g. for few-shot with long examples).
-        """
         path_cfg = get_path_config()
         if base_model_path is None:
             base_model_path = str(path_cfg.get_text_model_path())
@@ -139,12 +76,6 @@ class ZeroShotGenerator:
         self.is_model_loaded = False
 
     def load_model(self) -> bool:
-        """
-        Load the base language model without any LoRA adapter.
-
-        Returns:
-            True on success, False otherwise.
-        """
         try:
             from models.language_model import LanguageModel
 
@@ -163,12 +94,6 @@ class ZeroShotGenerator:
             return False
 
     def unload_model(self) -> bool:
-        """
-        Release the model from GPU memory.
-
-        Returns:
-            True on success.
-        """
         try:
             if self._lm is not None:
                 del self._lm
@@ -192,19 +117,6 @@ class ZeroShotGenerator:
         n_shots: int = 0,
         examples: Optional[List[Dict]] = None
     ) -> str:
-        """
-        Generate an instruction for a single input.
-
-        Args:
-            input_text: Raw requirement / description string.
-            input_type: 'text', 'image', or 'flowchart'.
-            n_shots: Number of few-shot examples to prepend (0 = zero-shot).
-            examples: Example dicts with keys 'input' and 'output'.
-                      Required when n_shots > 0.
-
-        Returns:
-            Generated instruction string (empty string on failure).
-        """
         if not self.is_model_loaded:
             logger.warning('模型未加载，尝试加载...')
             if not self.load_model():
@@ -243,25 +155,6 @@ class ZeroShotGenerator:
         examples: Optional[List[Dict]] = None,
         batch_size: int = 8
     ) -> List[str]:
-        """
-        Generate instructions for a list of inputs using GPU-batched inference.
-
-        Builds all prompts first, then delegates to
-        LanguageModel.generate_batch() which performs left-padded batched
-        tokenization, OOM-safe retry, and tqdm progress tracking entirely on
-        the GPU.  This eliminates the CPU bottleneck of sequential single-sample
-        calls and achieves full GPU utilization.
-
-        Args:
-            inputs: List of input strings.
-            input_type: 'text', 'image', or 'flowchart'.
-            n_shots: Number of few-shot examples to prepend.
-            examples: Example dicts with keys 'input' and 'output'.
-            batch_size: Number of prompts per GPU forward pass.  Defaults to 8.
-
-        Returns:
-            List of generated instruction strings.
-        """
         if not self.is_model_loaded:
             logger.warning('模型未加载，尝试加载...')
             if not self.load_model():
@@ -296,17 +189,6 @@ class ZeroShotGenerator:
 
 
 class APIZeroShotGenerator:
-    """Zero-shot baseline generator for external OpenAI-compatible API LLMs (Table 2 / RQ1).
-
-    Supports the commercial zero-shot baselines reported in Table 2:
-      - `gemini-3.0` (Zero-Shot Gemini-3.0)
-      - `gpt-5.3` (Zero-Shot GPT-5.3)
-      - `deepseek-v3` (Zero-Shot DeepSeek-V3)
-      - `claude-4.5-sonnet` (Zero-Shot Claude-4.5-sonnet)
-
-    Credentials are read strictly from environment variables (`OPENAI_API_KEY`, optional `OPENAI_BASE_URL`).
-    """
-
     MANUSCRIPT_API_MODELS: Dict[str, str] = {
         'zeroshot_gemini_3_0': 'gemini-3.0',
         'zeroshot_gpt_5_3': 'gpt-5.3',

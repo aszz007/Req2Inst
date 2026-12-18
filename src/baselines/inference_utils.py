@@ -1,11 +1,3 @@
-"""
-Inference Utilities - Shared cache save/load and metric utilities for Phase 2 experiments.
-
-Provides thin wrappers around EnhancedMetrics and JSON cache I/O so that all
-experiment scripts share a consistent cache format compatible with
-calculate_metrics_from_json.py.
-"""
-
 import hashlib
 import json
 import sys
@@ -29,20 +21,6 @@ _DIAGNOSTICS_SAMPLE_COUNT = 5
 
 
 def _build_diagnostics(samples: List[Dict]) -> Dict:
-    """
-    Build a compact diagnostics section for LLM-assisted debugging.
-
-    Scans raw prediction strings and returns format compliance counts,
-    empty/degenerate prediction counts, length statistics, and a short
-    list of representative samples so that an LLM can identify quality
-    problems without reading every sample.
-
-    Args:
-        samples: Full sample list with 'prediction' and 'reference' keys.
-
-    Returns:
-        Diagnostics dict embedded in the cache payload under 'diagnostics'.
-    """
     total = len(samples)
     empty_count = 0
     format_counts = {'has_definition': 0, 'has_emphasis': 0, 'has_avoid': 0, 'all_three': 0}
@@ -121,7 +99,6 @@ DEFAULT_DATASET_VERSION = 'req2inst-v1-splits'
 
 
 def compute_sample_ids_sha256(row_ids: Sequence[str]) -> str:
-    """Compute a stable SHA-256 fingerprint over an ordered sequence of canonical row_ids."""
     payload = json.dumps([str(r) for r in row_ids], ensure_ascii=True)
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
@@ -133,7 +110,6 @@ def build_cache_key(
     model_version: str,
     row_ids: Sequence[str],
 ) -> Dict:
-    """Build an isolation metadata key binding caches to data, split, sample IDs, and model version."""
     clean_split = str(split).strip().lower()
     if clean_split not in {'train', 'val', 'test'}:
         raise ValueError(f"Invalid cache split '{split}' (expected 'train', 'val', or 'test')")
@@ -163,7 +139,6 @@ def save_feature_cache(
     labels: Optional[np.ndarray] = None,
     extra_meta: Optional[Dict] = None,
 ) -> Path:
-    """Save router feature arrays with mandatory isolation sidecar metadata."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     cache_key = build_cache_key(
@@ -203,12 +178,6 @@ def load_feature_cache(
     expected_row_ids: Sequence[str],
     for_router_training: bool = False,
 ) -> Optional[Dict]:
-    """
-    Load router feature cache only if data version, split, model version, and row_ids match.
-
-    Raises ValueError if `for_router_training=True` and `expected_split == 'test'`,
-    or if a cache file exists on disk with mismatched isolation metadata.
-    """
     clean_split = str(expected_split).strip().lower()
     if for_router_training and clean_split == 'test':
         raise ValueError("Refusing to load test-split features or Oracle labels for router training")
@@ -256,10 +225,6 @@ def save_predictions_cache(
     split: Optional[str] = None,
     model_version: Optional[str] = None,
 ) -> Path:
-    """
-    Save predictions to a cache JSON file with isolation metadata
-    (`dataset_version`, `split`, `model_version`, `sample_ids_sha256`).
-    """
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -331,9 +296,6 @@ def load_predictions_cache(
     for_router_training: bool = False,
     strict: bool = False,
 ) -> Optional[Dict]:
-    """
-    加载预测缓存JSON文件；当提供隔离约束参数时，严格核验数据版本、分区、样本ID与模型版本。
-    """
     if for_router_training and expected_split and str(expected_split).strip().lower() == 'test':
         raise ValueError("Refusing to load test-split prediction cache for router training")
 
@@ -389,21 +351,6 @@ def compute_all_metrics(
     references: List[str],
     use_bertscore: bool = True
 ) -> Dict:
-    """
-    Run the full EnhancedMetrics suite and return a combined result dict.
-
-    Filters empty predictions before evaluation and reports how many were
-    skipped.
-
-    Args:
-        predictions: Model-generated strings
-        references: Ground-truth strings
-        use_bertscore: Whether to compute BERTScore (slower but richer)
-
-    Returns:
-        Combined dict with keys from generation_quality, format_metrics,
-        binary_classification, and statistical_metrics
-    """
     valid_pairs = [
         (p, r) for p, r in zip(predictions, references) if p and p.strip()
     ]
@@ -426,7 +373,6 @@ def compute_all_metrics(
         references=valid_refs
     )
     format_m = metrics.calculate_format_metrics(instructions=valid_preds)
-    # 复用 generate_quality 已计算的 per-sample BERTScore F1，避免 calculate_binary 重复推理
     precomputed_bs = quality.get('bertscore_f1_scores', None)
     binary = metrics.calculate_binary_classification_metrics(
         predictions=valid_preds,
@@ -472,17 +418,6 @@ def save_experiment_results(
     exp_dir: Path,
     filename: str = 'results.json'
 ) -> Path:
-    """
-    Save experiment results to a JSON file.
-
-    Args:
-        results: Results dict to serialize
-        exp_dir: Output directory (created if needed)
-        filename: Output filename
-
-    Returns:
-        Path to the saved file
-    """
     exp_dir = Path(exp_dir)
     exp_dir.mkdir(parents=True, exist_ok=True)
 

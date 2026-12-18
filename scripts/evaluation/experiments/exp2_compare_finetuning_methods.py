@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""
-Experiment 2: Fine-Tuning Method Comparison
-
-Compare all 5 fine-tuning methods across 4 expert types:
-  Methods: weighted_top2, specific, single, p_tuning, prompt_tuning
-  Expert types: text, image, flowchart, general
-
-Output: outputs/evaluations/experiments/exp2_finetuning_methods/
-"""
 
 import sys
 import traceback
@@ -49,7 +40,7 @@ METHOD_CKPT_MAP = {
     'prompt_tuning': lambda et: str(path_cfg.PROMPT_TUNING_CKPTS[et]),
 }
 
-EXPERT_CLASS_MAP = None  # Imported lazily to avoid loading torch at module level
+EXPERT_CLASS_MAP = None
 
 
 def _get_expert_class(expert_type):
@@ -63,14 +54,13 @@ def _get_expert_class(expert_type):
 
 
 def _load_test_data(expert_type):
-    """Load and split data for the given expert type, return test set."""
     if expert_type == 'text':
         data = TextDatasetLoader().load_csv_files()
     elif expert_type == 'image':
         data = ImageDatasetLoader().load_csv_file()
     elif expert_type == 'flowchart':
         data = FlowChartDatasetLoader().load_csv_file()
-    else:  # general
+    else:
         data = GeneralDatasetLoader().load_all_data()
 
     _, _, test_data = split_dataset_for_expert(data, expert_type)
@@ -78,7 +68,6 @@ def _load_test_data(expert_type):
 
 
 def _get_checkpoint_info(method, expert_type):
-    """Return (ckpt_path, adapter_size_mb, has_training_metrics)."""
     ckpt_path = Path(METHOD_CKPT_MAP[method](expert_type))
     adapter_mb = 0.0
     if ckpt_path.exists():
@@ -97,7 +86,6 @@ def _get_checkpoint_info(method, expert_type):
 
 
 def run_inference_for_method_expert(method, expert_type, test_data, args):
-    """Run or load cached inference for one method x expert type combination."""
     subset = test_data[:10] if args.test_mode else test_data
     if method in GROUPED:
         return {"samples": [dict(prediction=args.grouped[r["row_id"]][method],
@@ -118,9 +106,6 @@ def run_inference_for_method_expert(method, expert_type, test_data, args):
     ExpertClass = _get_expert_class(expert_type)
     use_4bit = False
     expert = ExpertClass(lora_path=ckpt_path, use_4bit=use_4bit)
-    # Soft prompt methods (p_tuning/prompt_tuning) require batch_size=1.
-    # Their virtual tokens are position-sensitive; padding in larger batches
-    # causes embedding misalignment and produces garbage output.
 
     if not expert.load_model():
         logger.error(f'{method}/{expert_type}: model load failed')
@@ -154,7 +139,6 @@ def run_inference_for_method_expert(method, expert_type, test_data, args):
 
 
 def plot_grouped_bar(results_table, exp_dir):
-    """Generate grouped bar charts: one per expert type showing methods x metrics."""
     plots_dir = exp_dir / 'plots'
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -205,7 +189,7 @@ def run(args):
     results_table = {}
     from src.experiments.data import read
     rows = read(args.work / "Predictions.json")
-    args.grouped = {r["row_id"].replace("uml:", "flowchart:", 1): r["predictions"] for r in rows}
+    args.grouped = {r["row_id"]: r["predictions"] for r in rows}
     if len(args.grouped) != len(rows) or any(set(GROUPED) - set(v) for v in args.grouped.values()):
         raise ValueError("Duplicate Test IDs or missing grouped methods")
     for expert_type in EXPERT_TYPES:
@@ -235,9 +219,6 @@ def run(args):
                 q = m.get('generation_quality', {})
                 b = m.get('binary_classification', {})
 
-                # Strip per-sample arrays (e.g. bertscore_f1_scores) before
-                # writing to results.json to avoid bloating the file.
-                # The full m dict is kept in results_table for in-memory plotting.
                 q_summary = {k: v for k, v in q.items() if not isinstance(v, list)}
                 b_summary = {k: v for k, v in b.items() if not isinstance(v, list)}
                 fmt_summary = {k: v for k, v in m.get('format_metrics', {}).items()
@@ -276,7 +257,6 @@ def run(args):
     except Exception as e:
         logger.warning(f'plot failed: {e}')
 
-    # summary table
     logger.info('\n' + '=' * 80)
     logger.info('Results Summary')
     logger.info('=' * 80)

@@ -1,5 +1,3 @@
-"""Model wrappers are imported only when needed for inference."""
-
 __all__ = ['LanguageModel', 'InstructionGenerator', 'VisionModel']
 
 

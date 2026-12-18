@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""
-Experiment 3: MoE Architecture Validation
-
-Validate the value of expert specialization by comparing:
-  1. MoE-4: MLP Top-2 plus a separate hard-routing matrix
-  2. MoE-3: Mask General before selecting the Top-2 experts
-  3. Single-model (lora_single): All inputs through one unified model
-
-Cross-domain analysis: evaluate each specialized expert on OTHER domains' test
-sets to show that specialization matters (3x3 matrix).
-
-Output: outputs/evaluations/experiments/exp3_moe_architecture/
-"""
 
 import sys
 import traceback
@@ -69,7 +56,6 @@ def _load_test_data(expert_type):
 
 
 def _run_or_load(cache_subdir, filename, run_fn, args):
-    """从缓存加载或执行推理。"""
     cached = load_predictions_cache(cache_subdir, filename)
     if cached and not args.force_regenerate:
         logger.info(f'缓存命中: {cache_subdir.name}/{filename}')
@@ -78,7 +64,6 @@ def _run_or_load(cache_subdir, filename, run_fn, args):
 
 
 def run_matched_expert(expert_type, test_data, args):
-    """运行与其领域匹配的专家（MoE-4对角线）。"""
     cache_subdir = CACHE_DIR / 'lora_moe'
     filename = f'{expert_type}_predictions.json'
 
@@ -103,7 +88,6 @@ def run_matched_expert(expert_type, test_data, args):
 
 
 def run_cross_domain(expert_type, eval_domain, test_data, args):
-    """使用expert_type训练的专家评估eval_domain领域的测试数据。"""
     cache_subdir = CACHE_DIR / 'exp3_cross_domain'
     filename = f'{expert_type}_expert_on_{eval_domain}_predictions.json'
 
@@ -164,7 +148,6 @@ def compare_expert_pools(rows, args, use_bertscore):
 
 
 def run_single_model(expert_type, test_data, args):
-    """在给定专家类型的测试数据上运行lora_single统一模型。"""
     cache_subdir = CACHE_DIR / 'lora_single'
     filename = f'{expert_type}_predictions.json'
 
@@ -197,7 +180,6 @@ def _metrics_from_cache(cached, use_bertscore=True):
 
 
 def _is_full_run_cache(cache_subdir, filename):
-    """Return True if a non-test-mode cache file exists for this combination."""
     import json as _json
     filepath = Path(cache_subdir) / filename
     if not filepath.exists():
@@ -285,7 +267,6 @@ def run(args):
         'architecture_comparison': {},
     }
 
-    # 加载所有专项领域的测试数据，以及General测试数据（用于MoE-3对比）
     test_datasets = {}
     for et in SPECIALIZED_TYPES + ['general']:
         try:
@@ -296,7 +277,6 @@ def run(args):
 
     use_bertscore = not getattr(args, 'no_bertscore', False)
 
-    # 1. 匹配专家（Multi-Expert-4 对角线）
     logger.info('\n--- Multi-Expert-4: 匹配专家 ---')
     matched_rougeL = {}
     matched_f1 = {}
@@ -323,7 +303,6 @@ def run(args):
         except Exception as e:
             logger.error(f'匹配 {et} 失败: {e}')
 
-    # 2. 跨域评估: expert_i在domain_j上（3x3矩阵，跳过对角线）
     logger.info('\n--- 跨域分析 ---')
     cross_domain_rougeL = {}
     for expert_type in SPECIALIZED_TYPES:
@@ -355,7 +334,6 @@ def run(args):
 
     arch_scores = compare_expert_pools(test_datasets['general'], args, use_bertscore)
 
-    # 4. 单模型（lora_single）在所有领域上的评估（含 General）
     logger.info('\n--- 单模型（lora_single）---')
     single_rougeL_list = []
     single_f1_list = []
@@ -382,7 +360,6 @@ def run(args):
         except Exception as e:
             logger.error(f'单模型 {et} 失败: {e}')
 
-    # Compare all systems on exactly the same General partition.
     general = results['single_model'].get('general')
     if general and general['n_samples'] == arch_scores['Multi-Expert-4']['n']:
         arch_scores['LoRA (Unified)'] = {
@@ -404,7 +381,6 @@ def run(args):
     except Exception as e:
         logger.warning(f'绘图失败: {e}')
 
-    # 汇总
     logger.info('\n' + '=' * 80)
     logger.info('架构对比汇总')
     logger.info('=' * 80)

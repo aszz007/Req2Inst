@@ -1,16 +1,3 @@
-"""
-MoE Expert Router - Simple Rule-based Routing with Parameterized Expert Selection
-基于规则的简单路由 + 参数化专家选择
-
-路由策略:
-1. 根据输入类型(text/image/flowchart/general)进行简单规则路由
-2. 支持通过参数指定专家变体(用于对比实验)
-3. 使用最优默认变体(对比实验后确定)
-
-
-Date: 2026-02-03
-"""
-
 import json
 from typing import Dict, List, Optional
 from pathlib import Path
@@ -20,7 +7,6 @@ from collections import defaultdict
 
 @dataclass
 class RoutingResult:
-    """路由结果"""
     expert_name: str
     expert_path: str
     expert_type: str
@@ -29,7 +15,6 @@ class RoutingResult:
 
 @dataclass
 class ExpertConfig:
-    """专家配置"""
     name: str
     expert_type: str
     model_version: str
@@ -39,15 +24,6 @@ class ExpertConfig:
 
 
 class ExpertRouter:
-    """
-    MoE专家路由器
-
-    简单的基于规则的路由:
-    - 根据输入类型路由到对应的专家类型
-    - 支持通过参数选择专家变体(对比实验用)
-    - 使用经过实验验证的最优默认变体
-    """
-
     DEFAULT_EXPERTS = {
         'text': 'text_expert',
         'image': 'image_expert',
@@ -56,28 +32,11 @@ class ExpertRouter:
     }
 
     def __init__(self, lora_weights_dir: str = "lora_weights/experts"):
-        """
-        初始化路由器
-
-        Args:
-            lora_weights_dir: LoRA权重根目录
-        """
         self.lora_weights_dir = Path(lora_weights_dir)
         self.expert_registry = self._build_expert_registry()
         self.routing_stats = defaultdict(int)
 
     def _build_expert_registry(self) -> Dict[str, List[ExpertConfig]]:
-        """
-        构建专家注册表
-
-        包含4个专家:
-        - text_expert: 1个
-        - image_expert: 1个
-        - flowchart_expert: 1个
-        - general_expert: 1个
-
-        重要：所有Expert都基于Qwen3-8B 训练
-        """
         registry = {
             'text': [],
             'image': [],
@@ -85,7 +44,6 @@ class ExpertRouter:
             'general': []
         }
 
-        # Text Expert: 1个
         registry['text'].append(ExpertConfig(
             name='text_expert',
             expert_type='text',
@@ -95,7 +53,6 @@ class ExpertRouter:
             is_default=True
         ))
 
-        # Image Expert: 1个
         registry['image'].append(ExpertConfig(
             name='image_expert',
             expert_type='image',
@@ -105,7 +62,6 @@ class ExpertRouter:
             is_default=True
         ))
 
-        # FlowChart Expert: 1个
         registry['flowchart'].append(ExpertConfig(
             name='flowchart_expert',
             expert_type='flowchart',
@@ -115,7 +71,6 @@ class ExpertRouter:
             is_default=True
         ))
 
-        # General Expert: 1个
         registry['general'].append(ExpertConfig(
             name='general_expert',
             expert_type='general',
@@ -132,21 +87,6 @@ class ExpertRouter:
             input_data: dict,
             expert_variant: Optional[str] = None
     ) -> RoutingResult:
-        """
-        主路由函数
-
-        Args:
-            input_data: 输入数据字典，包含:
-                - type: 'text', 'image', 'flowchart', 'general'
-                - content: 实际内容
-            expert_variant: 指定专家变体(对比实验用)，例如:
-                - 'image_expert_qwen25'
-                - 'flowchart_expert_dataset_qwen3'
-                - None表示使用默认专家
-
-        Returns:
-            RoutingResult: 路由结果
-        """
         input_type = input_data.get('type', '').lower()
 
         if input_type not in ['text', 'image', 'flowchart', 'general']:
@@ -178,7 +118,6 @@ class ExpertRouter:
         )
 
     def _get_expert_by_name(self, expert_name: str) -> Optional[ExpertConfig]:
-        """根据名称获取专家配置"""
         for expert_list in self.expert_registry.values():
             for expert in expert_list:
                 if expert.name == expert_name:
@@ -190,16 +129,6 @@ class ExpertRouter:
             expert_type: Optional[str] = None,
             only_defaults: bool = False
     ) -> List[ExpertConfig]:
-        """
-        列出专家
-
-        Args:
-            expert_type: 专家类型过滤('text'/'image'/'flowchart'/'general')
-            only_defaults: 只列出默认专家
-
-        Returns:
-            专家配置列表
-        """
         if expert_type:
             experts = self.expert_registry.get(expert_type, [])
         else:
@@ -213,25 +142,10 @@ class ExpertRouter:
         return experts
 
     def get_available_variants(self, expert_type: str) -> List[str]:
-        """
-        获取指定类型的所有可用专家变体名称
-
-        Args:
-            expert_type: 'text', 'image', 'flowchart', 'general'
-
-        Returns:
-            专家变体名称列表
-        """
         experts = self.expert_registry.get(expert_type, [])
         return [e.name for e in experts]
 
     def get_routing_statistics(self) -> Dict:
-        """
-        获取路由统计信息
-
-        Returns:
-            统计字典
-        """
         total_routings = sum(self.routing_stats.values())
 
         stats = {
@@ -251,5 +165,4 @@ class ExpertRouter:
         return stats
 
     def reset_statistics(self):
-        """重置路由统计"""
         self.routing_stats.clear()

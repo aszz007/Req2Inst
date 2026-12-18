@@ -1,5 +1,3 @@
-"""Choose offline image recognition by dataset source or explicit input location."""
-
 import csv
 from pathlib import Path
 

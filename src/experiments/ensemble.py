@@ -1,5 +1,3 @@
-"""Shared prompt-level router and token-level ensemble for inference and evaluation."""
-
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,10 +5,7 @@ EXPERTS = ('text', 'image', 'flowchart', 'general')
 
 
 def _resolve_adapter_dir(adapters_root: Path, expert: str) -> Path:
-    """Resolve both public (`flowchart_expert`/`flowchart`) and archived (`uml_expert`/`uml`) adapter folders."""
     candidates = [adapters_root / f'{expert}_expert', adapters_root / expert]
-    if expert == 'flowchart':
-        candidates.extend([adapters_root / 'uml_expert', adapters_root / 'uml'])
     for cand in candidates:
         if (cand / 'adapter_config.json').is_file():
             return cand
@@ -41,7 +36,6 @@ def load_decoder(args):
 
 
 def top2_routes(probabilities, temperature=1.0):
-    """Rank once with stable expert ordering and normalize the selected pair."""
     import numpy as np
 
     probabilities = np.asarray(probabilities, dtype=float)
@@ -110,7 +104,7 @@ class Ensemble:
     def batch_generate_instruction(self, inputs, batch_size=1, *, domains=None, include_general=True):
         from models.prompt_templates import TextInstructionTemplate, ImageInstructionTemplate, FlowChartInstructionTemplate
         templates = dict(text=TextInstructionTemplate, image=ImageInstructionTemplate,
-                         flowchart=FlowChartInstructionTemplate, uml=FlowChartInstructionTemplate)
+                         flowchart=FlowChartInstructionTemplate)
         if domains is None:
             domains = ['text'] * len(inputs)
         prompts = [templates[d].build_prompt(x) for d, x in zip(domains, inputs, strict=True)]
@@ -122,7 +116,6 @@ class Ensemble:
 
 
 def evaluate_text(rows, args, cache_root):
-    """Share paired Text predictions between baseline and few-shot comparisons."""
     import hashlib
     import json
     from src.baselines.inference_utils import load_predictions_cache, save_predictions_cache

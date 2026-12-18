@@ -1,5 +1,3 @@
-"""FP16 model, templates, tokenization and generation."""
-
 import json
 
 from models.prompt_templates import (
@@ -14,10 +12,10 @@ from .data import partition, references
 TEMPLATES = {
     "text": TextInstructionTemplate,
     "image": ImageInstructionTemplate,
-    "uml": FlowChartInstructionTemplate,
+    "flowchart": FlowChartInstructionTemplate,
 }
 
-TAGS = {"text": "[TEXT]", "image": "[IMAGE]", "uml": "[FLOWCHART]", "flowchart": "[FLOWCHART]"}
+TAGS = {"text": "[TEXT]", "image": "[IMAGE]", "flowchart": "[FLOWCHART]"}
 INPUT_LIMIT = 4096
 
 
@@ -26,7 +24,7 @@ def prompt(row, unified=False, tagged=False):
     if not unified:
         return TEMPLATES[domain].build_prompt(raw)
     text = GeneralInstructionTemplate.build_prompt(
-        json.loads(raw) if domain in ("uml", "flowchart") else raw, force_type=("flowchart" if domain == "uml" else domain)
+        json.loads(raw) if domain == "flowchart" else raw, force_type=domain
     )
     if tagged:
         start = "<|im_start|>user\n"

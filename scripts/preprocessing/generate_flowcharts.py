@@ -234,8 +234,6 @@ class Level:
     optional_refs: int
 
 
-# Histograms and quotas across the ten topics, not per-image templates.
-# Redistribute the six over-limit outliers inside their tier without losing steps.
 LEVELS = {
     "simple": Level(75, 1, (383, 367), 5, (184, 155, 213, 198),
                     444, 942, 264, 158, 138, 22, 0, 390, 459, 194, 299),
@@ -245,8 +243,6 @@ LEVELS = {
                      127, 599, 97, 16, 360, 59, 6, 243, 217, 101, 180),
 }
 
-# A short business title, preferred initiating roles, and actions suitable for
-# the optional system lane. Keep setup, purchase and termination on the main path.
 TOPICS = {
     "ecommerce": ("Order Fulfillment", 3,
                   "Update Stock|Calculate Tax|Payment Processing|Generate Invoice|Send Notification|Export Data"),
@@ -270,7 +266,6 @@ TOPICS = {
                        "Check Slot|Waitlist Notify|Send Notification|Automated Reminder|Update Status|Track Occupancy|Forecast Demand|Optimize Schedule|Generate Report|Export Data"),
 }
 
-# Pick just one outcome for each of these alternative paths.
 ALTERNATIVES = (
     ("Approve", "Reject"), ("Approve Request", "Deny Request"),
     ("Accept Request", "Decline Request"), ("Logout", "Force Logout"),
@@ -280,8 +275,6 @@ ALTERNATIVES = (
     ("Cancel Order", "Return Item"),
 )
 
-# A system task placed at the end cannot be a prerequisite of an earlier
-# business action. Each chart can represent a partial workflow.
 PREREQUISITES = {
     "Calculate Tax": ("Make Payment", "Process Refund"),
     "Payment Processing": ("Make Payment", "Confirm Order", "Process Refund"),
@@ -328,7 +321,6 @@ class Chart:
 
 
 def slots():
-    """Use only the public partition table. No images, diagram sources or labels."""
     groups = defaultdict(list)
     with SPLITS.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
@@ -356,9 +348,6 @@ def shuffled_sizes(rng, minimum, counts):
     return sizes
 
 
-# Inclusive action-index ranges for each role, in ROLES order. The first
-# roles initiate a request, while specialists take contiguous later stages.
-# Restricting ownership prevents, for example, a guest issuing a refund.
 ROLE_RANGES = {
     "ecommerce": [(7, 18), (7, 30), (7, 30), (0, 36), (3, 5), (20, 25),
                   (24, 27), (26, 29), (26, 32), (33, 36), (31, 36)],
@@ -384,7 +373,6 @@ ROLE_RANGES = {
 
 
 def assign_roles(topic, actions, count, rng):
-    """Fit nonempty contiguous segments to ordered roles without revisiting a lane."""
     ranges = ROLE_RANGES[topic]
     ranks = [ACTIONS[topic].index(a) for a in actions]
 
@@ -463,7 +451,7 @@ def add_collaborators(charts, amount, rng):
             if step.lane == AUX or step.co:
                 continue
             later = chart.lanes[chart.lanes.index(step.lane) + 1:]
-            roles = [a for a in later if a != AUX and chart.notes.get(a) != "No linked use case"]
+            roles = [a for a in later if a != AUX and chart.notes.get(a) != "No linked action"]
             if roles:
                 candidates.append((step, roles))
     for step, roles in rng.sample(candidates, amount):
@@ -472,8 +460,6 @@ def add_collaborators(charts, amount, rng):
 
 
 def add_children(charts, optional, profile, rng):
-    # Build disjoint parent/child pairs in place. A reference is always a leaf,
-    # so shared targets never duplicate their subtree or switch the active lane.
     pairs = {}
     for i, chart in enumerate(charts):
         by_lane = defaultdict(list)
@@ -486,8 +472,6 @@ def add_children(charts, optional, profile, rng):
         rng.shuffle(candidates)
         pairs[i] = candidates
 
-    # Give each selected diagram at least one optional exit. References
-    # cover the remaining selected diagrams and any additional exits.
     full_opt = profile.optional - profile.optional_refs
     for i in rng.sample(sorted(optional), full_opt):
         pairs[i].pop().kind = "optional"
@@ -496,8 +480,6 @@ def add_children(charts, optional, profile, rng):
         child.kind = "required"
 
     def options(chart):
-        # Pick a later target in lifecycle order. Forward-only edges preclude
-        # cycles, self-links and reverse handoffs even for shared actions.
         possible = []
         for pos, base in enumerate(chart.steps):
             if base.kind or base.lane == AUX:
@@ -510,7 +492,6 @@ def add_children(charts, optional, profile, rng):
         return possible
 
     def reference(chart, tag):
-        # Prefer nearby actions, especially a handoff to the next lane.
         choices = options(chart)
         weights = [(2 if a.lane != b.lane else 1) /
                    (chart.steps.index(b) - chart.steps.index(a)) for a, b in choices]
@@ -536,7 +517,7 @@ def plan_level(charts, profile, rng):
     optional = set(with_aux[:profile.optional_with_aux] + without_aux[:profile.optional_without_aux])
     marked = rng.sample([i for i, n in enumerate(roles) if n > 1], profile.co_only + profile.unlinked)
     notes = dict(zip(marked, ["Co-actor only"] * profile.co_only +
-                     ["No linked use case"] * profile.unlinked))
+                     ["No linked action"] * profile.unlinked))
     aux = Counter(with_aux)
     capacity = []
     for i in with_aux:
@@ -573,7 +554,6 @@ def diagram_source(chart):
         if kind == "optional":
             lines.extend(["else (no)", "endif"])
 
-    # A rejected step is repeated in its own swimlane before control passes on.
     retry = next((step for step in chart.steps
                   if chart.level == "complex" and step.lane != AUX
                   and not step.kind and step.lane not in chart.notes), None)
@@ -607,7 +587,6 @@ def plan_dataset(seed=42, target_count=1500):
     for level, profile in LEVELS.items():
         charts = [c for topic in TOPICS for c in groups[topic, level]]
         plan_level(charts, profile, random.Random(f"{seed}/{level}"))
-    # A smaller preview reuses the same sample IDs and content as a full run.
     n = target_count // len(TOPICS)
     simple, medium = (n + 1) // 2, round(n * .4)
     for topic in TOPICS:

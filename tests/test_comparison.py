@@ -1,6 +1,4 @@
-﻿"""Offline tests with synthetic data. No model download or GPU required."""
-
-import unittest
+﻿import unittest
 
 
 from src.experiments.evaluation import holm, paired
